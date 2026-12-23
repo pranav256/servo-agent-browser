@@ -102,6 +102,7 @@ struct Worker {
 /// A user agent has an associated shared worker manager which is the result of starting a new parallel queue.
 pub(crate) struct SharedWorkerManager {
     origin: ImmutableOrigin,
+    namespace_ready: bool,
     workers: HashMap<WorkerId, Worker>,
     keys: HashMap<WorkerKey, WorkerId>,
     receiver: RoutedReceiver<SharedWorkerManagerMessage>,
@@ -125,8 +126,17 @@ impl SharedWorkerManager {
             .name("SharedWorkerManager".to_owned())
             .spawn(move || {
                 let _lifeline = senders.lifeline;
-                PipelineNamespace::set_installer_sender(senders.namespace_request_sender);
-                PipelineNamespace::auto_install();
+                // Dropping the receiver strands clients whose Connect was already sent.
+                // Keep rejecting connections explicitly until Constellation shuts us down.
+                let namespace_ready = senders
+                    .namespace_source
+                    .configure()
+                    .and_then(|_| PipelineNamespace::try_auto_install())
+                    .inspect_err(|error| {
+                        warn!("Failed to install SharedWorker manager namespace: {error}")
+                    })
+                    .is_ok();
+                drop(senders.namespace_source);
                 let (event_sender, events) = unbounded();
                 let font_context = Arc::new(FontContext::new(
                     SystemFontServiceProxy::new(&senders.system_font_service_sender),
@@ -135,6 +145,7 @@ impl SharedWorkerManager {
                 ));
                 Self {
                     origin,
+                    namespace_ready,
                     workers: HashMap::new(),
                     keys: HashMap::new(),
                     receiver: senders.receiver.route_preserving_errors(),
@@ -235,7 +246,7 @@ impl SharedWorkerManager {
             caller_is_secure.is_some(),
             "Constellation forwarded a connection without a secure-context flag"
         );
-        if origin != self.origin || caller_is_secure.is_none() {
+        if !self.namespace_ready || origin != self.origin || caller_is_secure.is_none() {
             connection.reply(SharedWorkerClientMessage::Error);
             connection.close();
             return;

@@ -22,7 +22,7 @@ impl Process {
         }
     }
 
-    fn wait(&mut self) {
+    pub(crate) fn wait(&mut self) {
         match self {
             Self::Unsandboxed(child) => {
                 let _ = child.wait();
@@ -38,7 +38,7 @@ impl Process {
 type ProcessReceiver = Receiver<Result<(), SendError>>;
 
 pub(crate) struct ProcessManager {
-    processes: Vec<(Process, ProcessReceiver)>,
+    processes: Vec<(Process, ProcessReceiver, bool)>,
     mem_profiler_chan: ProfilerChan,
 }
 
@@ -50,36 +50,37 @@ impl ProcessManager {
         }
     }
 
-    pub fn add(&mut self, receiver: ProcessReceiver, process: Process) {
-        debug!("Adding process pid={}", process.pid());
-        self.processes.push((process, receiver));
+    pub fn add_script(&mut self, receiver: ProcessReceiver, process: Process) {
+        debug!("Adding script process pid={}", process.pid());
+        self.processes.push((process, receiver, true));
+    }
+
+    pub fn add_service_worker(&mut self, receiver: ProcessReceiver, process: Process) {
+        debug!("Adding service worker process pid={}", process.pid());
+        self.processes.push((process, receiver, false));
     }
 
     pub fn register<'a>(&'a self, select: &mut Select<'a>) {
-        for (_, receiver) in &self.processes {
+        for (_, receiver, _) in &self.processes {
             select.recv(receiver);
         }
     }
 
     pub fn receiver_at(&self, index: usize) -> &ProcessReceiver {
-        let (_, receiver) = &self.processes[index];
-        receiver
+        &self.processes[index].1
     }
 
     #[servo_tracing::instrument(skip_all)]
     pub fn remove(&mut self, index: usize) {
-        let (process, _) = self.processes.swap_remove(index);
-        self.reap(process);
-    }
-
-    pub(crate) fn reap(&self, mut process: Process) {
+        let (mut process, _, has_system_reporter) = self.processes.swap_remove(index);
         debug!("Removing process pid={}", process.pid());
-        // Unregister this process system memory profiler
-        self.mem_profiler_chan
-            .send(ProfilerMsg::UnregisterReporter(format!(
-                "system-content-{}",
-                process.pid()
-            )));
+        if has_system_reporter {
+            self.mem_profiler_chan
+                .send(ProfilerMsg::UnregisterReporter(format!(
+                    "system-content-{}",
+                    process.pid()
+                )));
+        }
         process.wait();
     }
 }

@@ -152,9 +152,9 @@ use servo_base::generic_channel::{
 };
 use servo_base::id::{
     BrowsingContextId, CONSTELLATION_PIPELINE_NAMESPACE_ID, HistoryStateId, MessagePortId,
-    MessagePortRouterId, PainterId, PipelineId, PipelineNamespace,
-    PipelineNamespaceAllocator, PipelineNamespaceId, PipelineNamespaceRequest, ScriptEventLoopId,
-    ServiceWorkerId, WebViewId, WorkerId,
+    MessagePortRouterId, PainterId, PipelineId, PipelineNamespace, PipelineNamespaceAllocator,
+    PipelineNamespaceId, PipelineNamespaceRequest, ScriptEventLoopId, ServiceWorkerId, WebViewId,
+    WorkerId,
 };
 use servo_base::threadboost::{BoostAffinity, ThreadPriority};
 #[cfg(feature = "bluetooth")]
@@ -1291,9 +1291,7 @@ where
                             }
                         },
                         #[cfg(feature = "multiprocess")]
-                        SharedWorkerManagerHost::Process(process) => {
-                            self.process_manager.reap(process)
-                        },
+                        SharedWorkerManagerHost::Process(mut process) => process.wait(),
                     }
                 }
             },
@@ -2934,7 +2932,8 @@ where
 
                     if let Ok(process) = content.spawn_multiprocess() {
                         let crossbeam_receiver = receiver.route_preserving_errors();
-                        self.process_manager.add(crossbeam_receiver, process);
+                        self.process_manager
+                            .add_service_worker(crossbeam_receiver, process);
                     } else {
                         return warn!("Failed to spawn process for SW manager.");
                     }

@@ -225,7 +225,6 @@ impl SharedWorkerGlobalScope {
         debugger_global: Option<&WorkerDebuggerGlobalScope>,
         cx: &mut JSContext,
     ) -> DomRoot<Self> {
-        PipelineNamespace::auto_install();
         let scope = Box::new(Self {
             workerglobalscope: WorkerGlobalScope::new_inherited(
                 init,
@@ -275,6 +274,14 @@ impl SharedWorkerGlobalScope {
         // Step 4. Let agent be the result of obtaining a dedicated/shared worker agent given outside settings and is shared. Run the rest of these steps in that agent.
         thread_state::initialize(ThreadState::SCRIPT | ThreadState::IN_WORKER);
         ScriptEventLoopId::install(start.event_loop_id);
+        if let Err(error) = PipelineNamespace::try_auto_install() {
+            log::warn!("Failed to install SharedWorker namespace: {error}");
+            let _ = start.events.send((
+                start.creation.init.worker_id,
+                SharedWorkerEvent::ScriptLoadFailed,
+            ));
+            return;
+        }
         let creation = start.creation;
         let worker_url = creation.url.into_url();
         let mut init = creation.init;

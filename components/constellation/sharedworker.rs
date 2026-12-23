@@ -47,6 +47,9 @@ impl Drop for ManagerExit {
 /// <https://html.spec.whatwg.org/multipage/#shared-worker-manager>
 #[derive(Deserialize, Serialize)]
 pub struct SharedWorkerUnprivilegedContent {
+    #[cfg(all(windows, feature = "multiprocess"))]
+    #[serde(skip)]
+    pub(crate) namespace_pipes: Option<(std::io::PipeReader, std::io::PipeWriter)>,
     #[cfg(feature = "multiprocess")]
     pub opts: Opts,
     #[cfg(feature = "multiprocess")]
@@ -77,7 +80,14 @@ impl SharedWorkerUnprivilegedContent {
         let lifeline = GenericCallback::new(move |_| {
             let _keep_alive = &exit;
         })?;
+        let namespace_source =
+            crate::event_loop::namespace_source(&constellation.namespace_ipc_sender);
         let content = Self {
+            #[cfg(all(windows, feature = "multiprocess"))]
+            namespace_pipes: crate::event_loop::namespace_pipes(
+                &namespace_source,
+                &constellation.namespace_ipc_sender,
+            )?,
             #[cfg(feature = "multiprocess")]
             opts: (*opts::get()).clone(),
             #[cfg(feature = "multiprocess")]
@@ -87,7 +97,7 @@ impl SharedWorkerUnprivilegedContent {
                 paint_api: constellation.paint_proxy.cross_process_paint_api.clone(),
                 system_font_service_sender: constellation.system_font_service.to_sender(),
                 receiver,
-                namespace_request_sender: constellation.namespace_ipc_sender.clone(),
+                namespace_source,
                 lifeline,
             },
             origin,

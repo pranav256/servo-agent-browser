@@ -173,9 +173,13 @@ pub fn spawn_multiprocess(
     #[cfg(windows)]
     let mut content = content;
     #[cfg(windows)]
-    if let UnprivilegedContent::ScriptEventLoop(info) = &mut content &&
-        let Some((replies, requests)) = info.namespace_pipes.take()
-    {
+    let pipes = match &mut content {
+        UnprivilegedContent::ScriptEventLoop(info) => info.namespace_pipes.take(),
+        UnprivilegedContent::SharedWorker(info) => info.namespace_pipes.take(),
+        UnprivilegedContent::ServiceWorker(_) => None,
+    };
+    #[cfg(windows)]
+    if let Some((replies, requests)) = pipes {
         child_process.stdin(replies).stdout(requests);
     }
 

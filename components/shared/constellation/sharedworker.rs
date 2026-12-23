@@ -14,9 +14,9 @@ use net_traits::pub_domains::Site;
 use net_traits::request::{CredentialsMode, InsecureRequestsPolicy, Referrer};
 use paint_api::CrossProcessPaintApi;
 use serde::{Deserialize, Serialize};
-use servo_base::generic_channel::{GenericCallback, GenericReceiver, GenericSender};
+use servo_base::generic_channel::{GenericCallback, GenericReceiver};
 use servo_base::id::{
-    BrowsingContextId, MessagePortId, PipelineId, PipelineNamespaceRequest, WebViewId,
+    BrowsingContextId, MessagePortId, PipelineId, ScriptNamespaceSource, WebViewId,
 };
 
 use crate::{MessagePortImpl, WorkerGlobalScopeInit};
@@ -83,6 +83,6 @@ pub struct SharedWorkerManagerSenders {
     pub paint_api: CrossProcessPaintApi,
     pub system_font_service_sender: SystemFontServiceProxySender,
     pub receiver: GenericReceiver<SharedWorkerManagerMessage>,
-    pub namespace_request_sender: GenericSender<PipelineNamespaceRequest>,
+    pub namespace_source: ScriptNamespaceSource,
     pub lifeline: GenericCallback<()>,
 }
