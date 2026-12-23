@@ -361,6 +361,26 @@ impl AccessibilityNode {
             local_name!("a") => {
                 local_damage.insert(self.set_properties_from_anchor_element(element, aria_role));
             },
+            local_name!("textarea") => {
+                local_damage
+                    .insert(self.set_properties_from_text_input_element(element, aria_role));
+            },
+            local_name!("input") => {
+                let input_type = element.attribute_as_str(&ns!(), &local_name!("type"));
+                if input_type.is_none() ||
+                    ["text", "search", "email", "url", "tel", "password"]
+                        .iter()
+                        .any(|kind| input_type.is_some_and(|value| value.eq_ignore_ascii_case(kind)))
+                {
+                    local_damage
+                        .insert(self.set_properties_from_text_input_element(element, aria_role));
+                } else {
+                    local_damage.insert(self.set_role(
+                        aria_role,
+                        html_element_role.unwrap_or(Role::GenericContainer),
+                    ));
+                }
+            },
             local_name!("h1") |
             local_name!("h2") |
             local_name!("h3") |
@@ -381,6 +401,37 @@ impl AccessibilityNode {
 
         if NAME_FROM_AUTHOR_ROLES.contains(&self.role()) {
             local_damage.insert(self.set_name_from_author(name_from_author(element).as_deref()));
+        }
+
+        local_damage
+    }
+
+    fn set_properties_from_text_input_element(
+        &mut self,
+        element: &ServoLayoutElement,
+        aria_role: Option<Role>,
+    ) -> LocalAccessibilityDamage {
+        let role = if element.local_name() == &local_name!("textarea") {
+            Role::MultilineTextInput
+        } else {
+            Role::TextInput
+        };
+        let local_damage = self.set_role(aria_role, role);
+
+        if element.attribute(&ns!(), &local_name!("disabled")).is_some() {
+            self.accesskit_node.set_disabled();
+        } else {
+            self.accesskit_node.clear_disabled();
+        }
+        if element.attribute(&ns!(), &local_name!("readonly")).is_some() {
+            self.accesskit_node.set_read_only();
+        } else {
+            self.accesskit_node.clear_read_only();
+        }
+
+        if self.role() == role {
+            self.add_action(Action::Focus);
+            self.add_action(Action::Blur);
         }
 
         local_damage
@@ -1278,6 +1329,8 @@ static NAME_FROM_AUTHOR_ROLES: LazyLock<FxHashSet<Role>> = LazyLock::new(|| {
         (Role::Main),
         (Role::Navigation),
         (Role::Region),
+        (Role::TextInput),
+        (Role::MultilineTextInput),
         (Role::Term),
         (Role::Time),
     ]
