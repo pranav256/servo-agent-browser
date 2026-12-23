@@ -512,9 +512,7 @@ impl ScriptThreadFactory for ScriptThread {
         image_cache_factory: Arc<dyn ImageCacheFactory>,
         background_hang_monitor_register: Box<dyn BackgroundHangMonitorRegister>,
     ) -> JoinHandle<()> {
-        // Setup pipeline-namespace-installing for all threads in this process.
-        // Idempotent in single-process mode.
-        PipelineNamespace::set_installer_sender(state.namespace_request_sender.clone());
+        PipelineNamespace::configure_for_script(|| state.namespace_request_sender.clone());
 
         let script_thread_id = state.id;
         thread::Builder::new()

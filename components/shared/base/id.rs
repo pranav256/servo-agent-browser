@@ -7,11 +7,10 @@
 #![allow(clippy::new_without_default)]
 
 use std::cell::Cell;
-use std::fmt;
-use std::io;
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::{fmt, io};
 
 use accesskit::{TreeId, Uuid};
 use malloc_size_of::MallocSizeOfOps;
@@ -217,11 +216,19 @@ impl PipelineNamespace {
     /// Setup the pipeline-namespace-installer, by providing it with a sender to the constellation.
     /// Idempotent in single-process mode.
     pub fn set_installer_sender(sender: GenericSender<PipelineNamespaceRequest>) {
+        Self::configure_for_script(|| sender);
+    }
+
+    /// Keep an explicitly selected process broker. Otherwise use the script's Constellation
+    /// sender, refreshing it on subsequent single-process script starts.
+    pub fn configure_for_script(
+        constellation: impl FnOnce() -> GenericSender<PipelineNamespaceRequest>,
+    ) {
         let mut provider = PIPELINE_NAMESPACE_INSTALLER.lock();
         match provider.get_or_insert_with(|| NamespaceProvider::Constellation(Default::default())) {
-            NamespaceProvider::Constellation(installer) => installer.set_sender(sender),
+            NamespaceProvider::Constellation(installer) => installer.set_sender(constellation()),
             #[cfg(windows)]
-            NamespaceProvider::Broker(_) => panic!("namespace broker already configured"),
+            NamespaceProvider::Broker(_) => {},
         }
     }
 
