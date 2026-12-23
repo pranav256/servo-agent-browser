@@ -690,6 +690,12 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
         return ArgumentParsingResult::ContentProcess(content_process);
     }
 
+    #[cfg(target_os = "windows")]
+    if cmd_args.sandbox {
+        eprintln!("Renderer sandboxing is not supported on Windows; refusing to start.");
+        return ArgumentParsingResult::ErrorParsing;
+    }
+
     let config_directory = cmd_args
         .config_dir
         .clone()
@@ -991,4 +997,15 @@ fn test_servoshell_cmd() {
         let p = test_parse("--zealous-gc").1;
         p.js_mem_gc_zeal_level == 2 && p.js_mem_gc_zeal_frequency == 1
     });
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn test_windows_sandbox_is_rejected() {
+    for args in [vec!["--sandbox"], vec!["--multiprocess", "-S"]] {
+        assert!(matches!(
+            parse_command_line_arguments(args.as_slice()),
+            ArgumentParsingResult::ErrorParsing
+        ));
+    }
 }
