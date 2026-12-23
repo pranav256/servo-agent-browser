@@ -28,6 +28,35 @@ use servo_constellation_traits::ServiceWorkerManagerFactory;
 
 use crate::Constellation;
 
+#[cfg(feature = "multiprocess")]
+fn process_player_context(context: WindowGLContext) -> WindowGLContext {
+    // A window can register local GL addresses even when no media thread is running.
+    if context.glplayer_thread_sender.is_none() {
+        return WindowGLContext {
+            api: context.api,
+            ..WindowGLContext::inactive()
+        };
+    }
+    context
+}
+
+#[cfg(all(test, feature = "multiprocess"))]
+#[test]
+fn inactive_process_player_omits_window_addresses() {
+    use media::{GlApi, GlContext, NativeDisplay};
+
+    let context = process_player_context(WindowGLContext {
+        context: GlContext::Egl(1),
+        display: NativeDisplay::Egl(2),
+        api: GlApi::Gles2,
+        glplayer_thread_sender: None,
+    });
+    assert!(matches!(context.context, GlContext::Unknown));
+    assert!(matches!(context.display, NativeDisplay::Unknown));
+    assert!(matches!(context.api, GlApi::Gles2));
+    assert!(context.glplayer_thread_sender.is_none());
+}
+
 /// <https://html.spec.whatwg.org/multipage/#event-loop>
 pub struct EventLoop {
     script_chan: GenericSender<ScriptThreadMessage>,
@@ -149,9 +178,11 @@ impl EventLoop {
     #[cfg(feature = "multiprocess")]
     fn spawn_in_process<STF: ScriptThreadFactory, SWF: ServiceWorkerManagerFactory>(
         constellation: &mut Constellation<STF, SWF>,
-        initial_script_state: InitialScriptState,
+        mut initial_script_state: InitialScriptState,
         is_private: bool,
     ) -> Result<Self, SendError> {
+        initial_script_state.player_context =
+            process_player_context(initial_script_state.player_context);
         let script_chan = initial_script_state.constellation_to_script_sender.clone();
         let id = initial_script_state.id;
 
