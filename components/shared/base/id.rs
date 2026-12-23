@@ -8,10 +8,10 @@
 
 use std::cell::Cell;
 use std::fmt;
+use std::io;
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock};
 
 use accesskit::{TreeId, Uuid};
 use malloc_size_of::MallocSizeOfOps;
@@ -151,29 +151,31 @@ impl PipelineNamespaceInstaller {
 
     /// Install a namespace, requesting a new Id from the constellation.
     pub fn install_namespace(&self) {
-        match self.request_sender.as_ref() {
-            Some(sender) => {
-                let _ = sender.send(PipelineNamespaceRequest(self.namespace_sender.clone()));
-                let namespace_id = self
-                    .namespace_receiver
-                    .recv()
-                    .expect("The constellation to make a pipeline namespace id available");
-                PipelineNamespace::install(namespace_id);
-            },
-            None => unreachable!("PipelineNamespaceInstaller should have a request_sender setup"),
-        }
+        PipelineNamespace::install(self.request_namespace().expect("namespace request failed"));
+    }
+
+    fn request_namespace(&self) -> io::Result<PipelineNamespaceId> {
+        let sender = self
+            .request_sender
+            .as_ref()
+            .ok_or(io::ErrorKind::NotConnected)?;
+        sender
+            .send(PipelineNamespaceRequest(self.namespace_sender.clone()))
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        self.namespace_receiver
+            .recv()
+            .map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 }
 
-/// A per-process unique pipeline-namespace-installer.
-/// Accessible via PipelineNamespace.
-///
-/// Use PipelineNamespace::set_installer_sender to initiate with a sender to the constellation,
-/// when a new process has been created.
-///
-/// Use PipelineNamespace::fetch_install to install a unique pipeline-namespace from the calling thread.
-static PIPELINE_NAMESPACE_INSTALLER: LazyLock<Arc<Mutex<PipelineNamespaceInstaller>>> =
-    LazyLock::new(|| Arc::new(Mutex::new(PipelineNamespaceInstaller::default())));
+enum NamespaceProvider {
+    Constellation(PipelineNamespaceInstaller),
+    #[cfg(windows)]
+    Broker(Box<dyn FnMut() -> io::Result<PipelineNamespaceId> + Send>),
+}
+
+// Select the transport before constructing any process-local IPC channels.
+static PIPELINE_NAMESPACE_INSTALLER: Mutex<Option<NamespaceProvider>> = Mutex::new(None);
 
 /// Each pipeline ID needs to be unique. However, it also needs to be possible to
 /// generate the pipeline ID from an iframe element (this simplifies a lot of other
@@ -215,20 +217,47 @@ impl PipelineNamespace {
     /// Setup the pipeline-namespace-installer, by providing it with a sender to the constellation.
     /// Idempotent in single-process mode.
     pub fn set_installer_sender(sender: GenericSender<PipelineNamespaceRequest>) {
-        PIPELINE_NAMESPACE_INSTALLER.lock().set_sender(sender);
+        let mut provider = PIPELINE_NAMESPACE_INSTALLER.lock();
+        match provider.get_or_insert_with(|| NamespaceProvider::Constellation(Default::default())) {
+            NamespaceProvider::Constellation(installer) => installer.set_sender(sender),
+            #[cfg(windows)]
+            NamespaceProvider::Broker(_) => panic!("namespace broker already configured"),
+        }
+    }
+
+    /// Select a broker using inherited transport at process startup, before any worker starts.
+    #[cfg(windows)]
+    pub fn set_installer_broker(
+        request: impl FnMut() -> io::Result<PipelineNamespaceId> + Send + 'static,
+    ) -> io::Result<()> {
+        let mut provider = PIPELINE_NAMESPACE_INSTALLER.lock();
+        if provider.is_some() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        *provider = Some(NamespaceProvider::Broker(Box::new(request)));
+        Ok(())
     }
 
     /// Install a namespace in the current thread, without requiring having a namespace Id ready.
     /// Panics if called more than once per thread.
     pub fn auto_install() {
-        // Note that holding the lock for the duration of the call is irrelevant to performance,
-        // since a thread would have to block on the ipc-response from the constellation,
-        // with the constellation already acting as a global lock on namespace ids,
-        // and only being able to handle one request at a time.
-        //
-        // Hence, any other thread attempting to concurrently install a namespace
-        // would have to wait for the current call to finish, regardless of the lock held here.
-        PIPELINE_NAMESPACE_INSTALLER.lock().install_namespace();
+        Self::try_auto_install().expect("namespace request failed");
+    }
+
+    /// Leave the thread without a namespace if the provider fails.
+    pub fn try_auto_install() -> io::Result<()> {
+        // Serialize the request and reply together so workers cannot consume each other's IDs.
+        let mut provider = PIPELINE_NAMESPACE_INSTALLER.lock();
+        let id = match provider.as_mut().ok_or(io::ErrorKind::NotConnected)? {
+            NamespaceProvider::Constellation(installer) => installer.request_namespace()?,
+            #[cfg(windows)]
+            NamespaceProvider::Broker(request) => request()?,
+        };
+        if id < FIRST_CONTENT_PIPELINE_NAMESPACE_ID {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Self::install(id);
+        Ok(())
     }
 
     fn next_index(&mut self) -> NonZeroU32 {
@@ -282,6 +311,26 @@ impl PipelineNamespaceAllocator {
 #[cfg(test)]
 mod pipeline_namespace_allocator_tests {
     use super::*;
+
+    #[test]
+    fn channel_installer_reports_disconnection_without_waiting_for_a_reply() {
+        let mut installer = PipelineNamespaceInstaller::default();
+        let (sender, receiver) = generic_channel::channel().unwrap();
+        installer.set_sender(sender);
+        let service = std::thread::spawn(move || {
+            let request = receiver.recv().unwrap();
+            PipelineNamespaceAllocator::default().handle_request(request);
+        });
+        assert_eq!(
+            installer.request_namespace().unwrap(),
+            FIRST_CONTENT_PIPELINE_NAMESPACE_ID
+        );
+        service.join().unwrap();
+        assert_eq!(
+            installer.request_namespace().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+    }
 
     #[test]
     fn replies_to_requests_with_sequential_namespaces() {
