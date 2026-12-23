@@ -361,6 +361,9 @@ impl AccessibilityNode {
             local_name!("a") => {
                 local_damage.insert(self.set_properties_from_anchor_element(element, aria_role));
             },
+            local_name!("button") => {
+                local_damage.insert(self.set_properties_from_button_element(element, aria_role));
+            },
             local_name!("textarea") => {
                 local_damage
                     .insert(self.set_properties_from_text_input_element(element, aria_role));
@@ -403,6 +406,23 @@ impl AccessibilityNode {
             local_damage.insert(self.set_name_from_author(name_from_author(element).as_deref()));
         }
 
+        local_damage
+    }
+
+    fn set_properties_from_button_element(
+        &mut self,
+        element: &ServoLayoutElement,
+        aria_role: Option<Role>,
+    ) -> LocalAccessibilityDamage {
+        let local_damage = self.set_role(aria_role, Role::Button);
+        if self.role() == Role::Button {
+            self.add_action(Action::Click);
+        }
+        if element.attribute(&ns!(), &local_name!("disabled")).is_some() {
+            self.accesskit_node.set_disabled();
+        } else {
+            self.accesskit_node.clear_disabled();
+        }
         local_damage
     }
 
@@ -1311,8 +1331,11 @@ static HTML_ELEMENT_ROLE_MAPPINGS: LazyLock<FxHashMap<LocalName, Role>> = LazyLo
 });
 
 /// <https://w3c.github.io/aria/#namefromcontent>
-static NAME_FROM_CONTENTS_ROLES: LazyLock<FxHashSet<Role>> =
-    LazyLock::new(|| [(Role::Heading), (Role::Link)].into_iter().collect());
+static NAME_FROM_CONTENTS_ROLES: LazyLock<FxHashSet<Role>> = LazyLock::new(|| {
+    [(Role::Button), (Role::Heading), (Role::Link)]
+        .into_iter()
+        .collect()
+});
 
 /// <https://www.w3.org/TR/wai-aria/#namefromauthor>
 static NAME_FROM_AUTHOR_ROLES: LazyLock<FxHashSet<Role>> = LazyLock::new(|| {
@@ -1320,6 +1343,7 @@ static NAME_FROM_AUTHOR_ROLES: LazyLock<FxHashSet<Role>> = LazyLock::new(|| {
         (Role::Article),
         (Role::Banner),
         (Role::Blockquote),
+        (Role::Button),
         (Role::Complementary),
         (Role::ContentInfo),
         (Role::Definition),
