@@ -123,6 +123,30 @@ macro_rules! namespace_id {
 /// Request a pipeline-namespace id from the constellation.
 pub struct PipelineNamespaceRequest(pub GenericSender<PipelineNamespaceId>);
 
+/// Worker namespace transport selected by the parent for a script event loop.
+#[derive(Deserialize, Serialize)]
+pub enum ScriptNamespaceSource {
+    Constellation(GenericSender<PipelineNamespaceRequest>),
+    #[cfg(windows)]
+    Broker,
+}
+
+impl ScriptNamespaceSource {
+    pub fn configure(&self) -> io::Result<()> {
+        match self {
+            Self::Constellation(sender) => {
+                PipelineNamespace::configure_for_script(|| sender.clone());
+                Ok(())
+            },
+            #[cfg(windows)]
+            Self::Broker => match PIPELINE_NAMESPACE_INSTALLER.lock().as_ref() {
+                Some(NamespaceProvider::Broker(_)) => Ok(()),
+                _ => Err(io::ErrorKind::NotConnected.into()),
+            },
+        }
+    }
+}
+
 /// A per-process installer of pipeline-namespaces.
 pub struct PipelineNamespaceInstaller {
     request_sender: Option<GenericSender<PipelineNamespaceRequest>>,
@@ -318,6 +342,19 @@ impl PipelineNamespaceAllocator {
 #[cfg(test)]
 mod pipeline_namespace_allocator_tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn sender_free_startup_requires_an_installed_broker() {
+        let payload = serde_json::to_string(&ScriptNamespaceSource::Broker).unwrap();
+        assert_eq!(payload, r#""Broker""#);
+        let source: ScriptNamespaceSource = serde_json::from_str(&payload).unwrap();
+        assert_eq!(
+            source.configure().unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
+        assert!(PIPELINE_NAMESPACE_INSTALLER.lock().is_none());
+    }
 
     #[test]
     fn channel_installer_reports_disconnection_without_waiting_for_a_reply() {

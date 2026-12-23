@@ -41,6 +41,12 @@ pub struct Opts {
     /// Whether we're running in multiprocess mode.
     pub multiprocess: bool,
 
+    /// Omit the script namespace sender when the embedder supplies a broker in each child.
+    /// Only the parent chooses the transport; the child receives it in InitialScriptState.
+    #[cfg(windows)]
+    #[serde(skip)]
+    pub brokered_script_namespaces: bool,
+
     /// Whether to force using ipc_channel instead of crossbeam_channel in singleprocess mode. Does
     /// nothing in multiprocess mode.
     pub force_ipc: bool,
@@ -254,6 +260,8 @@ impl Default for Opts {
             time_profiler_trace_path: None,
             hard_fail: true,
             multiprocess: false,
+            #[cfg(windows)]
+            brokered_script_namespaces: false,
             force_ipc: false,
             background_hang_monitor: false,
             random_pipeline_closure_probability: None,

@@ -1548,6 +1548,26 @@ pub fn run_content_process(token: String, parameters: ContentProcessParameters) 
         create_sandbox();
     }
 
+    // A failed child bootstrap has no script thread or panic hook to notify the parent.
+    #[cfg(windows)]
+    if let UnprivilegedContent::ScriptEventLoop(info) = &unprivileged_content {
+        let state = &info.initial_script_state;
+        if matches!(
+            state.namespace_source,
+            servo_base::id::ScriptNamespaceSource::Broker
+        ) && let Err(error) = state.namespace_source.configure()
+        {
+            let reason = format!("script namespace broker not configured: {:?}", error.kind());
+            eprintln!("{reason}");
+            FromScriptLogger::report_startup_failure(
+                &state.script_to_constellation_sender,
+                state.id,
+                reason,
+            );
+            return;
+        }
+    }
+
     let _js_engine_setup = script::init();
 
     match unprivileged_content {

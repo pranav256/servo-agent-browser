@@ -42,6 +42,31 @@ impl FromScriptLogger {
     pub fn filter(&self) -> LevelFilter {
         LevelFilter::Warn
     }
+
+    /// Route a fatal startup error through the existing event-loop crash handler before
+    /// the script thread has installed its thread-local ID.
+    #[cfg(windows)]
+    pub fn report_startup_failure(
+        sender: &ScriptToConstellationSender,
+        id: ScriptEventLoopId,
+        reason: String,
+    ) {
+        Self::send_entry(sender, Some(id), LogEntry::Panic(reason, String::new()));
+    }
+
+    fn send_entry(
+        sender: &ScriptToConstellationSender,
+        id: Option<ScriptEventLoopId>,
+        entry: LogEntry,
+    ) {
+        let thread_name = thread::current().name().map(ToOwned::to_owned);
+        // LogEntry is scoped to the event loop; its webview and pipeline IDs are unused.
+        let _ = sender.send((
+            TEST_WEBVIEW_ID,
+            TEST_PIPELINE_ID,
+            ScriptToConstellationMessage::LogEntry(id, thread_name, entry),
+        ));
+    }
 }
 
 impl Log for FromScriptLogger {
@@ -51,21 +76,10 @@ impl Log for FromScriptLogger {
 
     fn log(&self, record: &Record) {
         if let Some(entry) = log_entry(record) {
-            let thread_name = thread::current().name().map(ToOwned::to_owned);
-            let _ = self.script_to_constellation_sender.lock().send(
-                // TODO: The WebViewId and PipelineId are unused for the `LogEntry` method, but it
-                // would probably be better to have an entirely new message variant or sender for
-                // messages that definitely do not need these fields to avoid having to use the
-                // TEST_* values here.
-                (
-                    TEST_WEBVIEW_ID,
-                    TEST_PIPELINE_ID,
-                    ScriptToConstellationMessage::LogEntry(
-                        ScriptEventLoopId::installed(),
-                        thread_name,
-                        entry,
-                    ),
-                ),
+            Self::send_entry(
+                &self.script_to_constellation_sender.lock(),
+                ScriptEventLoopId::installed(),
+                entry,
             );
         }
     }

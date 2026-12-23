@@ -19,7 +19,7 @@ use media::WindowGLContext;
 use script_traits::{InitialScriptState, ScriptThreadMessage};
 use serde::{Deserialize, Serialize};
 use servo_base::generic_channel::{GenericReceiver, GenericSender, SendError};
-use servo_base::id::ScriptEventLoopId;
+use servo_base::id::{ScriptEventLoopId, ScriptNamespaceSource};
 #[cfg(feature = "multiprocess")]
 use servo_config::opts::{self, Opts};
 #[cfg(feature = "multiprocess")]
@@ -103,11 +103,18 @@ impl EventLoop {
         };
 
         let event_loop_id = ScriptEventLoopId::new();
+        let namespace_source = || {
+            #[cfg(all(windows, feature = "multiprocess"))]
+            if opts::get().multiprocess && opts::get().brokered_script_namespaces {
+                return ScriptNamespaceSource::Broker;
+            }
+            ScriptNamespaceSource::Constellation(constellation.namespace_ipc_sender.clone())
+        };
         let initial_script_state = InitialScriptState {
             id: event_loop_id,
             script_to_constellation_sender: constellation.script_sender.clone(),
             script_to_embedder_sender,
-            namespace_request_sender: constellation.namespace_ipc_sender.clone(),
+            namespace_source: namespace_source(),
             #[cfg(feature = "devtools")]
             devtools_server_sender: constellation.script_to_devtools_callback(),
             #[cfg(feature = "bluetooth")]

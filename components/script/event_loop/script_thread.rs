@@ -512,7 +512,10 @@ impl ScriptThreadFactory for ScriptThread {
         image_cache_factory: Arc<dyn ImageCacheFactory>,
         background_hang_monitor_register: Box<dyn BackgroundHangMonitorRegister>,
     ) -> JoinHandle<()> {
-        PipelineNamespace::configure_for_script(|| state.namespace_request_sender.clone());
+        state
+            .namespace_source
+            .configure()
+            .expect("script namespace broker not configured");
 
         let script_thread_id = state.id;
         thread::Builder::new()

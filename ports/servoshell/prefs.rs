@@ -793,6 +793,8 @@ fn parse_arguments_helper(args_without_binary: Args) -> ArgumentParsingResult {
             .map(|p| p.to_string_lossy().into_owned()),
         hard_fail: cmd_args.hard_fail,
         multiprocess: cmd_args.multiprocess,
+        #[cfg(windows)]
+        brokered_script_namespaces: false,
         background_hang_monitor: cmd_args.background_hang_monitor,
         sandbox: cmd_args.sandbox,
         random_pipeline_closure_probability: cmd_args.random_pipeline_closure_probability,

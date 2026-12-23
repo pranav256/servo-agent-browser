@@ -41,7 +41,7 @@ use servo_base::generic_channel::GenericCallback;
 use servo_base::generic_channel::{GenericReceiver, GenericSender};
 use servo_base::id::{
     BrowsingContextId, HistoryStateId, LCPCandidateID, PipelineId, PipelineNamespaceId,
-    PipelineNamespaceRequest, ScriptEventLoopId, ServiceWorkerId, WebViewId,
+    ScriptEventLoopId, ScriptNamespaceSource, ServiceWorkerId, WebViewId,
 };
 #[cfg(feature = "bluetooth")]
 use servo_bluetooth_traits::BluetoothRequest;
@@ -479,8 +479,8 @@ pub struct InitialScriptState {
     /// The id of the script event loop that this state will start. This is used to uniquely
     /// identify an event loop.
     pub id: ScriptEventLoopId,
-    /// The sender to use to install the `Pipeline` namespace into this process (if necessary).
-    pub namespace_request_sender: GenericSender<PipelineNamespaceRequest>,
+    /// How workers obtain namespaces after the script receives its initial ID.
+    pub namespace_source: ScriptNamespaceSource,
     /// A channel with which messages can be sent to us (the script thread).
     pub constellation_to_script_sender: GenericSender<ScriptThreadMessage>,
     /// A port on which messages sent by the constellation to script can be received.
