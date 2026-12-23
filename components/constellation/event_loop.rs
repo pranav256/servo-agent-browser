@@ -28,6 +28,14 @@ use servo_constellation_traits::ServiceWorkerManagerFactory;
 
 use crate::Constellation;
 
+#[cfg(all(windows, feature = "multiprocess"))]
+type NamespaceBroker = fn(
+    GenericSender<servo_base::id::PipelineNamespaceRequest>,
+) -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)>;
+
+#[cfg(all(windows, feature = "multiprocess"))]
+static NAMESPACE_BROKER: std::sync::OnceLock<NamespaceBroker> = std::sync::OnceLock::new();
+
 #[cfg(feature = "multiprocess")]
 fn process_player_context(context: WindowGLContext) -> WindowGLContext {
     // A window can register local GL addresses even when no media thread is running.
@@ -80,6 +88,13 @@ impl Drop for EventLoop {
 }
 
 impl EventLoop {
+    /// Register before starting Servo. Only brokered script processes use the returned
+    /// stdin/stdout pipes; the namespace request channel stays in the parent.
+    #[cfg(all(windows, feature = "multiprocess"))]
+    pub fn set_namespace_broker(broker: NamespaceBroker) -> Result<(), NamespaceBroker> {
+        NAMESPACE_BROKER.set(broker)
+    }
+
     pub(crate) fn spawn<STF: ScriptThreadFactory, SWF: ServiceWorkerManagerFactory>(
         constellation: &mut Constellation<STF, SWF>,
         is_private: bool,
@@ -198,8 +213,23 @@ impl EventLoop {
         let (lifeline_sender, lifeline_receiver) =
             servo_base::generic_channel::channel().expect("Failed to create lifeline channel");
 
+        #[cfg(windows)]
+        let namespace_pipes = match (
+            &initial_script_state.namespace_source,
+            NAMESPACE_BROKER.get(),
+        ) {
+            (ScriptNamespaceSource::Broker, Some(open)) => Some(
+                open(constellation.namespace_ipc_sender.clone()).map_err(|error| {
+                    error!("Failed to open script namespace pipes: {error}");
+                    SendError::Disconnected
+                })?,
+            ),
+            _ => None,
+        };
         let process = crate::sandboxing::spawn_multiprocess(
             crate::UnprivilegedContent::ScriptEventLoop(NewScriptEventLoopProcessInfo {
+                #[cfg(windows)]
+                namespace_pipes,
                 initial_script_state,
                 constellation_to_bhm_receiver: backgrond_hand_monitor_receiver,
                 bhm_to_constellation_sender: constellation.background_hang_monitor_sender.clone(),
@@ -255,6 +285,9 @@ impl EventLoop {
 #[derive(Deserialize, Serialize)]
 #[cfg(feature = "multiprocess")]
 pub struct NewScriptEventLoopProcessInfo {
+    #[cfg(windows)]
+    #[serde(skip)]
+    pub(crate) namespace_pipes: Option<(std::io::PipeReader, std::io::PipeWriter)>,
     pub initial_script_state: InitialScriptState,
     pub constellation_to_bhm_receiver: GenericReceiver<BackgroundHangMonitorControlMsg>,
     pub bhm_to_constellation_sender: GenericSender<HangAlert>,

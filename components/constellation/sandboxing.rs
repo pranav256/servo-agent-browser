@@ -170,6 +170,15 @@ pub fn spawn_multiprocess(
     let mut child_process = process::Command::new(path_to_self);
     setup_common(&mut child_process, token);
 
+    #[cfg(windows)]
+    let mut content = content;
+    #[cfg(windows)]
+    if let UnprivilegedContent::ScriptEventLoop(info) = &mut content &&
+        let Some((replies, requests)) = info.namespace_pipes.take()
+    {
+        child_process.stdin(replies).stdout(requests);
+    }
+
     #[allow(clippy::zombie_processes)]
     let child = child_process
         .spawn()

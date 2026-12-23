@@ -46,7 +46,7 @@ use script_bindings::root::rooted_heap_handle;
 use script_bindings::trace::CustomTraceable;
 use servo_base::cross_process_instant::CrossProcessInstant;
 use servo_base::generic_channel::{GenericSend, GenericSender, RoutedReceiver};
-use servo_base::id::{PipelineId, PipelineNamespace, WorkerId};
+use servo_base::id::{PipelineId, WorkerId};
 #[cfg(feature = "webgl")]
 use servo_canvas_traits::webgl::WebGLChan;
 use servo_constellation_traits::WorkerGlobalScopeInit;
@@ -442,9 +442,6 @@ impl WorkerGlobalScope {
         event_loop_sender: Option<ScriptEventLoopSender>,
         image_codec: Arc<dyn ImageCodec>,
     ) -> Self {
-        // Install a pipeline-namespace in the current thread.
-        PipelineNamespace::auto_install();
-
         #[cfg(feature = "devtools")]
         let devtools_receiver = init.from_devtools_sender.as_ref().and(devtools_receiver);
 

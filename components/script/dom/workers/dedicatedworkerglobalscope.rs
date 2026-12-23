@@ -30,7 +30,9 @@ use pixels::ImageCodec;
 use script_bindings::cell::DomRefCell;
 use script_bindings::interfaces::HasOrigin;
 use servo_base::generic_channel::{self, GenericReceiver, GenericSender, RoutedReceiver};
-use servo_base::id::{BrowsingContextId, PipelineId, ScriptEventLoopId, WebViewId};
+use servo_base::id::{
+    BrowsingContextId, PipelineId, PipelineNamespace, ScriptEventLoopId, WebViewId,
+};
 use servo_constellation_traits::{
     ScriptToConstellationMessage, WorkerAnimationFrameTick, WorkerGlobalScopeInit,
     WorkerScriptLoadOrigin,
@@ -518,6 +520,13 @@ impl DedicatedWorkerGlobalScope {
 
                 let context_for_interrupt = runtime.thread_safe_js_context();
                 let _ = context_sender.send(context_for_interrupt);
+
+                // The constructor waits for the interrupt context before it can handle errors.
+                if let Err(error) = PipelineNamespace::try_auto_install() {
+                    log::warn!("Failed to install dedicated worker namespace: {error}");
+                    Self::send_simple_error(&parent_event_loop_sender, worker, pipeline_id);
+                    return;
+                }
 
                 #[cfg(feature = "devtools")]
                 let devtools_mpsc_port = Some(from_devtools_receiver.route_preserving_errors());
@@ -1102,14 +1111,22 @@ impl DedicatedWorkerGlobalScope {
     pub(crate) fn forward_simple_error_at_worker(&self) {
         let pipeline_id = self.upcast::<GlobalScope>().pipeline_id();
         let worker = self.worker.borrow().clone().expect("worker must be set");
-        self.parent_event_loop_sender
-            .send(CommonScriptMsg::Task(
-                WorkerEvent,
-                Box::new(SimpleWorkerErrorHandler::new(worker)),
-                Some(pipeline_id),
-                TaskSourceName::DOMManipulation,
-            ))
-            .expect("Sending to parent failed");
+        Self::send_simple_error(&self.parent_event_loop_sender, worker, pipeline_id);
+    }
+
+    fn send_simple_error(
+        parent: &ScriptEventLoopSender,
+        worker: TrustedWorkerAddress,
+        pipeline_id: PipelineId,
+    ) {
+        if let Err(error) = parent.send(CommonScriptMsg::Task(
+            WorkerEvent,
+            Box::new(SimpleWorkerErrorHandler::new(worker)),
+            Some(pipeline_id),
+            TaskSourceName::DOMManipulation,
+        )) {
+            log::warn!("Failed to send worker error to parent: {error}");
+        }
     }
 }
 

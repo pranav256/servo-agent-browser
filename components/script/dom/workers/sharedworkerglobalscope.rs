@@ -27,7 +27,9 @@ use script_bindings::trace::RootedTraceableBox;
 #[cfg(feature = "devtools")]
 use servo_base::generic_channel::GenericReceiver;
 use servo_base::generic_channel::RoutedReceiver;
-use servo_base::id::{BrowsingContextId, MessagePortId, ScriptEventLoopId, WebViewId, WorkerId};
+use servo_base::id::{
+    BrowsingContextId, MessagePortId, PipelineNamespace, ScriptEventLoopId, WebViewId, WorkerId,
+};
 use servo_constellation_traits::{MessagePortImpl, SharedWorkerType, WorkerGlobalScopeInit};
 use servo_url::{ImmutableOrigin, MutableOrigin, ServoUrl};
 use style::thread_state::{self, ThreadState};
@@ -223,6 +225,7 @@ impl SharedWorkerGlobalScope {
         debugger_global: Option<&WorkerDebuggerGlobalScope>,
         cx: &mut JSContext,
     ) -> DomRoot<Self> {
+        PipelineNamespace::auto_install();
         let scope = Box::new(Self {
             workerglobalscope: WorkerGlobalScope::new_inherited(
                 init,

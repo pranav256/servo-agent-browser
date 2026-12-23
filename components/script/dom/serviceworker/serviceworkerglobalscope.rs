@@ -28,8 +28,8 @@ use rand::random;
 use script_bindings::interfaces::HasOrigin;
 use servo_base::generic_channel::{GenericReceiver, GenericSend, GenericSender, RoutedReceiver};
 use servo_base::id::{
-    BrowsingContextId, PipelineId, ScriptEventLoopId, ServiceWorkerId, ServiceWorkerRegistrationId,
-    WebViewId,
+    BrowsingContextId, PipelineId, PipelineNamespace, ScriptEventLoopId, ServiceWorkerId,
+    ServiceWorkerRegistrationId, WebViewId,
 };
 use servo_config::pref;
 use servo_constellation_traits::{
@@ -275,6 +275,7 @@ impl ServiceWorkerGlobalScope {
         image_cache: Arc<dyn ImageCache>,
         worker_id: ServiceWorkerId,
     ) -> ServiceWorkerGlobalScope {
+        PipelineNamespace::auto_install();
         ServiceWorkerGlobalScope {
             workerglobalscope: WorkerGlobalScope::new_inherited(
                 init,
