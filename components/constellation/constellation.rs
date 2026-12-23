@@ -85,7 +85,7 @@
 //! See <https://github.com/servo/servo/issues/14704>
 
 use std::borrow::ToOwned;
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{OnceCell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::marker::PhantomData;
@@ -151,10 +151,10 @@ use servo_base::generic_channel::{
     GenericCallback, GenericSend, GenericSender, RoutedReceiver, SendError,
 };
 use servo_base::id::{
-    BrowsingContextId, CONSTELLATION_PIPELINE_NAMESPACE_ID, FIRST_CONTENT_PIPELINE_NAMESPACE_ID,
-    HistoryStateId, MessagePortId, MessagePortRouterId, PainterId, PipelineId, PipelineNamespace,
-    PipelineNamespaceId, PipelineNamespaceRequest, ScriptEventLoopId, ServiceWorkerId, WebViewId,
-    WorkerId,
+    BrowsingContextId, CONSTELLATION_PIPELINE_NAMESPACE_ID, HistoryStateId, MessagePortId,
+    MessagePortRouterId, PainterId, PipelineId, PipelineNamespace,
+    PipelineNamespaceAllocator, PipelineNamespaceId, PipelineNamespaceRequest, ScriptEventLoopId,
+    ServiceWorkerId, WebViewId, WorkerId,
 };
 use servo_base::threadboost::{BoostAffinity, ThreadPriority};
 #[cfg(feature = "bluetooth")]
@@ -479,7 +479,7 @@ pub struct Constellation<STF, SWF> {
 
     /// Pipeline IDs are namespaced in order to avoid name collisions,
     /// and the namespaces are allocated by the constellation.
-    next_pipeline_namespace_id: Cell<PipelineNamespaceId>,
+    pipeline_namespace_allocator: PipelineNamespaceAllocator,
 
     /// Senders to notify WebDriver of navigation events, keyed by webview.
     webdriver_load_status_senders: FxHashMap<WebViewId, GenericSender<WebDriverLoadStatusMessage>>,
@@ -760,7 +760,7 @@ where
                     pipelines: Default::default(),
                     worker_animation_frame_providers: Default::default(),
                     browsing_contexts: Default::default(),
-                    next_pipeline_namespace_id: Cell::new(FIRST_CONTENT_PIPELINE_NAMESPACE_ID),
+                    pipeline_namespace_allocator: PipelineNamespaceAllocator::default(),
                     time_profiler_chan: state.time_profiler_chan,
                     mem_profiler_chan: state.mem_profiler_chan.clone(),
                     phantom: PhantomData,
@@ -890,10 +890,7 @@ where
 
     /// Generate a new pipeline id namespace.
     pub(crate) fn next_pipeline_namespace_id(&self) -> PipelineNamespaceId {
-        let pipeline_namespace_id = self.next_pipeline_namespace_id.get();
-        self.next_pipeline_namespace_id
-            .set(PipelineNamespaceId(pipeline_namespace_id.0 + 1));
-        pipeline_namespace_id
+        self.pipeline_namespace_allocator.next_namespace_id()
     }
 
     fn browsing_context_group_for_webview_id(
@@ -1322,8 +1319,7 @@ where
 
     #[servo_tracing::instrument(skip_all)]
     fn handle_request_for_pipeline_namespace(&mut self, request: PipelineNamespaceRequest) {
-        let PipelineNamespaceRequest(sender) = request;
-        let _ = sender.send(self.next_pipeline_namespace_id());
+        self.pipeline_namespace_allocator.handle_request(request);
     }
 
     #[servo_tracing::instrument(skip_all)]

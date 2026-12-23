@@ -257,6 +257,48 @@ pub const CONSTELLATION_PIPELINE_NAMESPACE_ID: PipelineNamespaceId = PipelineNam
 /// since we reserved namespace 0 for the embedder, and 1 for the constellation.
 pub const FIRST_CONTENT_PIPELINE_NAMESPACE_ID: PipelineNamespaceId = PipelineNamespaceId(2);
 
+/// Allocates the pipeline namespaces requested by script event loops.
+pub struct PipelineNamespaceAllocator(Cell<PipelineNamespaceId>);
+
+impl Default for PipelineNamespaceAllocator {
+    fn default() -> Self {
+        Self(Cell::new(FIRST_CONTENT_PIPELINE_NAMESPACE_ID))
+    }
+}
+
+impl PipelineNamespaceAllocator {
+    pub fn next_namespace_id(&self) -> PipelineNamespaceId {
+        let id = self.0.get();
+        self.0.set(PipelineNamespaceId(id.0 + 1));
+        id
+    }
+
+    pub fn handle_request(&self, request: PipelineNamespaceRequest) {
+        let PipelineNamespaceRequest(reply) = request;
+        let _ = reply.send(self.next_namespace_id());
+    }
+}
+
+#[cfg(test)]
+mod pipeline_namespace_allocator_tests {
+    use super::*;
+
+    #[test]
+    fn replies_to_requests_with_sequential_namespaces() {
+        let allocator = PipelineNamespaceAllocator::default();
+        let (reply, receiver) = generic_channel::channel().unwrap();
+
+        allocator.handle_request(PipelineNamespaceRequest(reply.clone()));
+        allocator.handle_request(PipelineNamespaceRequest(reply));
+
+        assert_eq!(
+            receiver.recv().unwrap(),
+            FIRST_CONTENT_PIPELINE_NAMESPACE_ID
+        );
+        assert_eq!(receiver.recv().unwrap(), PipelineNamespaceId(3));
+    }
+}
+
 namespace_id! {PipelineId, PipelineIndex, "Pipeline"}
 
 size_of_test!(PipelineId, 8);
