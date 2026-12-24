@@ -3317,8 +3317,18 @@ where
             warn!("Exit private web storage thread failed ({:?})", e);
         }
 
-        debug!("Shutting-down IPC router thread in constellation.");
-        ROUTER.shutdown();
+        // Creating the router just to stop it opens an IPC pipe, even in single-process mode.
+        #[rustversion::since(1.94)]
+        fn shutdown_router() {
+            if let Some(router) = std::sync::LazyLock::get(&ROUTER) {
+                router.shutdown();
+            }
+        }
+        #[rustversion::before(1.94)]
+        fn shutdown_router() {
+            ROUTER.shutdown();
+        }
+        shutdown_router();
 
         debug!("Shutting-down the async runtime in constellation.");
         self.async_runtime.shutdown();

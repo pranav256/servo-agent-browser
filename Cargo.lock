@@ -8458,6 +8458,7 @@ dependencies = [
  "parking_lot",
  "rand 0.10.4",
  "rustc-hash 2.1.4",
+ "rustversion",
  "serde",
  "servo-background-hang-monitor",
  "servo-background-hang-monitor-api",
