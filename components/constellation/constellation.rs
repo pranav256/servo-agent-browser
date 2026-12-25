@@ -1052,6 +1052,18 @@ where
             is_private,
         ) {
             Ok(event_loop) => event_loop,
+            #[cfg(windows)]
+            Err(error) if opts::get().multiprocess => {
+                // The pipeline is not registered yet, so handle_send_error cannot find its WebView.
+                let reason = format!("Content process startup failed: {error}");
+                error!("{reason}");
+                if self.hard_fail {
+                    process::exit(1);
+                }
+                self.constellation_to_embedder_proxy
+                    .send(ConstellationToEmbedderMsg::Panic(webview_id, reason, None));
+                return;
+            },
             Err(error) => return self.handle_send_error(new_pipeline_id, error),
         };
 

@@ -27,6 +27,9 @@ use crate::event_loop::NewScriptEventLoopProcessInfo;
 use crate::serviceworker::ServiceWorkerUnprivilegedContent;
 use crate::sharedworker::SharedWorkerUnprivilegedContent;
 
+#[cfg(windows)]
+mod windows;
+
 #[derive(Deserialize, Serialize)]
 #[expect(clippy::large_enum_variant)]
 pub enum UnprivilegedContent {
@@ -168,6 +171,8 @@ pub fn spawn_multiprocess(
 
     let path_to_self = env::current_exe().expect("Failed to get current executor.");
     let mut child_process = process::Command::new(path_to_self);
+    #[cfg(windows)]
+    let cancel_token = token.clone();
     setup_common(&mut child_process, token);
 
     #[cfg(windows)]
@@ -188,8 +193,22 @@ pub fn spawn_multiprocess(
         .spawn()
         .expect("Failed to start unsandboxed child process!");
 
-    let (_receiver, sender) = server.accept().expect("Server failed to accept.");
-    sender.send(content)?;
+    #[cfg(windows)]
+    let child = {
+        let mut child = child;
+        let timeout = std::time::Duration::from_secs(30);
+        let sender = windows::accept(server, cancel_token, &mut child, timeout)?;
+        if let Err(error) = sender.send(content) {
+            windows::stop(&mut child)?;
+            return Err(error);
+        }
+        child
+    };
+    #[cfg(not(windows))]
+    {
+        let (_receiver, sender) = server.accept().expect("Server failed to accept.");
+        sender.send(content)?;
+    }
 
     Ok(crate::process_manager::Process::Unsandboxed(child))
 }
