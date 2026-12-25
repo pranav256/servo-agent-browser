@@ -1043,6 +1043,11 @@ impl Servo {
     fn new(builder: ServoBuilder) -> Self {
         // Global configuration options, parsed from the command line.
         let opts = builder.opts.map(|opts| *opts).unwrap_or_default();
+        #[cfg(windows)]
+        assert!(
+            !opts.sandbox,
+            "Renderer sandboxing is not supported on Windows; refusing to start."
+        );
         opts::initialize_options(opts);
         let opts = opts::get();
 
@@ -1696,6 +1701,9 @@ impl Default for ServoBuilder {
 }
 
 impl ServoBuilder {
+    /// # Panics
+    ///
+    /// On Windows, requesting renderer sandboxing panics before Servo initializes.
     pub fn build(self) -> Servo {
         Servo::new(self)
     }
