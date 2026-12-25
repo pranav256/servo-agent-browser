@@ -197,11 +197,7 @@ pub fn spawn_multiprocess(
     let child = {
         let mut child = child;
         let timeout = std::time::Duration::from_secs(30);
-        let sender = windows::accept(server, cancel_token, &mut child, timeout)?;
-        if let Err(error) = sender.send(content) {
-            windows::stop(&mut child)?;
-            return Err(error);
-        }
+        windows::bootstrap(server, cancel_token, &mut child, content, timeout)?;
         child
     };
     #[cfg(not(windows))]
