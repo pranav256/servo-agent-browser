@@ -1571,9 +1571,21 @@ pub fn try_run_content_process(
         .send(unprivileged_content_sender)
         .map_err(ContentProcessError::SendChannel)?;
 
-    let unprivileged_content = unprivileged_content_receiver
-        .recv()
-        .map_err(ContentProcessError::ReceiveContent)?;
+    // Windows IPC only times out the first read. The parent bounds the full send.
+    #[cfg(windows)]
+    let content = unprivileged_content_receiver
+        .try_recv_timeout(Duration::from_secs(30))
+        .map_err(|error| match error {
+            ipc_channel::TryRecvError::IpcError(error) => error,
+            ipc_channel::TryRecvError::Empty => std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Parent did not send initial content",
+            )
+            .into(),
+        });
+    #[cfg(not(windows))]
+    let content = unprivileged_content_receiver.recv();
+    let unprivileged_content = content.map_err(ContentProcessError::ReceiveContent)?;
     opts::initialize_options(unprivileged_content.opts());
     prefs::set(unprivileged_content.prefs().clone());
 
