@@ -28,6 +28,8 @@ mod sharedworker;
 
 pub use crate::constellation::{Constellation, InitialConstellationState};
 pub use crate::embedder::ConstellationToEmbedderMsg;
+#[cfg(all(windows, feature = "multiprocess"))]
+pub use crate::event_loop::BrokerRequests;
 pub use crate::event_loop::EventLoop;
 #[cfg(feature = "multiprocess")]
 pub use crate::event_loop::NewScriptEventLoopProcessInfo;

@@ -18,7 +18,9 @@ use log::error;
 use media::WindowGLContext;
 use script_traits::{InitialScriptState, ScriptThreadMessage};
 use serde::{Deserialize, Serialize};
-use servo_base::generic_channel::{GenericReceiver, GenericSender, SendError};
+use servo_base::generic_channel::{
+    self, GenericReceiver, GenericSender, RoutedReceiver, SendError,
+};
 use servo_base::id::{PipelineNamespaceRequest, ScriptEventLoopId, ScriptNamespaceSource};
 #[cfg(feature = "multiprocess")]
 use servo_config::opts::{self, Opts};
@@ -29,36 +31,66 @@ use servo_constellation_traits::ServiceWorkerManagerFactory;
 use crate::Constellation;
 
 #[cfg(all(windows, feature = "multiprocess"))]
-type NamespaceBroker = fn(
-    GenericSender<PipelineNamespaceRequest>,
-) -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)>;
+type NamespaceBroker =
+    fn(BrokerRequests) -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)>;
 
 #[cfg(all(windows, feature = "multiprocess"))]
 static NAMESPACE_BROKER: std::sync::OnceLock<NamespaceBroker> = std::sync::OnceLock::new();
 
-pub(crate) fn namespace_source(
-    sender: &GenericSender<PipelineNamespaceRequest>,
-) -> ScriptNamespaceSource {
-    #[cfg(all(windows, feature = "multiprocess"))]
-    if opts::get().multiprocess && opts::get().brokered_script_namespaces {
-        return ScriptNamespaceSource::Broker;
-    }
-    ScriptNamespaceSource::Constellation(sender.clone())
-}
+/// A parent-only route to the constellation's namespace allocator.
+#[cfg(all(windows, feature = "multiprocess"))]
+#[derive(Clone)]
+pub struct BrokerRequests(crossbeam_channel::Sender<Result<PipelineNamespaceRequest, SendError>>);
 
 #[cfg(all(windows, feature = "multiprocess"))]
-pub(crate) fn namespace_pipes(
-    source: &ScriptNamespaceSource,
-    sender: &GenericSender<PipelineNamespaceRequest>,
-) -> Result<Option<(std::io::PipeReader, std::io::PipeWriter)>, SendError> {
-    match (source, NAMESPACE_BROKER.get()) {
-        (ScriptNamespaceSource::Broker, Some(open)) => {
-            open(sender.clone()).map(Some).map_err(|error| {
+impl BrokerRequests {
+    pub fn send(&self, request: PipelineNamespaceRequest) -> Result<(), SendError> {
+        self.0
+            .send(Ok(request))
+            .map_err(|_| SendError::Disconnected)
+    }
+}
+
+pub(crate) enum NamespaceSender {
+    Constellation(GenericSender<PipelineNamespaceRequest>),
+    #[cfg(all(windows, feature = "multiprocess"))]
+    Broker(BrokerRequests),
+}
+
+impl NamespaceSender {
+    pub(crate) fn channel() -> (Self, RoutedReceiver<PipelineNamespaceRequest>) {
+        #[cfg(all(windows, feature = "multiprocess"))]
+        if opts::get().multiprocess && opts::get().brokered_script_namespaces {
+            // Both ends are in the parent. Serializing the reply sender leaks a Windows handle.
+            let (sender, receiver) = crossbeam_channel::unbounded();
+            return (Self::Broker(BrokerRequests(sender)), receiver);
+        }
+        let (sender, receiver) = generic_channel::channel().expect("ipc channel failure");
+        (
+            Self::Constellation(sender),
+            receiver.route_preserving_errors(),
+        )
+    }
+
+    pub(crate) fn source(&self) -> ScriptNamespaceSource {
+        match self {
+            Self::Constellation(sender) => ScriptNamespaceSource::Constellation(sender.clone()),
+            #[cfg(all(windows, feature = "multiprocess"))]
+            Self::Broker(_) => ScriptNamespaceSource::Broker,
+        }
+    }
+
+    #[cfg(all(windows, feature = "multiprocess"))]
+    pub(crate) fn pipes(
+        &self,
+    ) -> Result<Option<(std::io::PipeReader, std::io::PipeWriter)>, SendError> {
+        match (self, NAMESPACE_BROKER.get()) {
+            (Self::Broker(sender), Some(open)) => open(sender.clone()).map(Some).map_err(|error| {
                 error!("Failed to open script namespace pipes: {error}");
                 SendError::Disconnected
-            })
-        },
-        _ => Ok(None),
+            }),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -148,7 +180,7 @@ impl EventLoop {
             id: event_loop_id,
             script_to_constellation_sender: constellation.script_sender.clone(),
             script_to_embedder_sender,
-            namespace_source: namespace_source(&constellation.namespace_ipc_sender),
+            namespace_source: constellation.namespace_sender.source(),
             #[cfg(feature = "devtools")]
             devtools_server_sender: constellation.script_to_devtools_callback(),
             #[cfg(feature = "bluetooth")]
@@ -233,10 +265,7 @@ impl EventLoop {
             servo_base::generic_channel::channel().expect("Failed to create lifeline channel");
 
         #[cfg(windows)]
-        let namespace_pipes = namespace_pipes(
-            &initial_script_state.namespace_source,
-            &constellation.namespace_ipc_sender,
-        )?;
+        let namespace_pipes = constellation.namespace_sender.pipes()?;
         let process = crate::sandboxing::spawn_multiprocess(
             crate::UnprivilegedContent::ScriptEventLoop(NewScriptEventLoopProcessInfo {
                 #[cfg(windows)]

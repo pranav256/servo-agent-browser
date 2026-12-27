@@ -193,7 +193,7 @@ use crate::browsingcontext::{
     NewBrowsingContextInfo,
 };
 use crate::constellation_webview::{ConstellationWebView, OngoingHistoryTraversalRequest};
-use crate::event_loop::EventLoop;
+use crate::event_loop::{EventLoop, NamespaceSender};
 use crate::pipeline::Pipeline;
 use crate::serviceworker::ServiceWorkerUnprivilegedContent;
 use crate::session_history::{NeedsToReload, SessionHistoryChange, SessionHistoryDiff};
@@ -314,11 +314,9 @@ struct ServiceWorkerPendingUpdate {
 /// the `script` crate). Script and layout communicate using a `Message`
 /// type.
 pub struct Constellation<STF, SWF> {
-    /// An ipc-sender/threaded-receiver pair
-    /// to facilitate installing pipeline namespaces in threads
-    /// via a per-process installer.
+    /// Pipeline namespace requests from content processes or their parent-side brokers.
     namespace_receiver: RoutedReceiver<PipelineNamespaceRequest>,
-    pub(crate) namespace_ipc_sender: GenericSender<PipelineNamespaceRequest>,
+    pub(crate) namespace_sender: NamespaceSender,
 
     /// A [`Vec`] of all [`EventLoop`]s that have been created for this [`Constellation`].
     /// This will be cleaned up periodically. This stores weak references so that [`EventLoop`]s
@@ -664,9 +662,7 @@ where
                     generic_channel::channel().expect("ipc channel failure");
                 let script_receiver = script_ipc_receiver.route_preserving_errors();
 
-                let (namespace_ipc_sender, namespace_ipc_receiver) =
-                    generic_channel::channel().expect("ipc channel failure");
-                let namespace_receiver = namespace_ipc_receiver.route_preserving_errors();
+                let (namespace_sender, namespace_receiver) = NamespaceSender::channel();
 
                 let (background_hang_monitor_ipc_sender, background_hang_monitor_ipc_receiver) =
                     generic_channel::channel().expect("ipc channel failure");
@@ -727,7 +723,7 @@ where
                     shared_worker_has_loading_document: false,
                     service_workers_pending_update: Default::default(),
                     namespace_receiver,
-                    namespace_ipc_sender,
+                    namespace_sender,
                     script_sender: script_ipc_sender,
                     background_hang_monitor_sender: background_hang_monitor_ipc_sender,
                     background_hang_monitor_receiver,

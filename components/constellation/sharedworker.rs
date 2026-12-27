@@ -80,14 +80,9 @@ impl SharedWorkerUnprivilegedContent {
         let lifeline = GenericCallback::new(move |_| {
             let _keep_alive = &exit;
         })?;
-        let namespace_source =
-            crate::event_loop::namespace_source(&constellation.namespace_ipc_sender);
         let content = Self {
             #[cfg(all(windows, feature = "multiprocess"))]
-            namespace_pipes: crate::event_loop::namespace_pipes(
-                &namespace_source,
-                &constellation.namespace_ipc_sender,
-            )?,
+            namespace_pipes: constellation.namespace_sender.pipes()?,
             #[cfg(feature = "multiprocess")]
             opts: (*opts::get()).clone(),
             #[cfg(feature = "multiprocess")]
@@ -97,7 +92,7 @@ impl SharedWorkerUnprivilegedContent {
                 paint_api: constellation.paint_proxy.cross_process_paint_api.clone(),
                 system_font_service_sender: constellation.system_font_service.to_sender(),
                 receiver,
-                namespace_source,
+                namespace_source: constellation.namespace_sender.source(),
                 lifeline,
             },
             origin,
