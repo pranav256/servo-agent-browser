@@ -1533,18 +1533,47 @@ impl Default for ContentProcessParameters {
     }
 }
 
-/// Content process entry point.
+/// Content process entry point. Use [`try_run_content_process`] to handle bootstrap errors.
 #[cfg(feature = "multiprocess")]
 pub fn run_content_process(token: String, parameters: ContentProcessParameters) {
+    try_run_content_process(token, parameters).expect("Content process bootstrap failed");
+}
+
+/// The step that failed before the child received its initial state.
+#[cfg(feature = "multiprocess")]
+#[derive(Debug)]
+pub enum ContentProcessError {
+    CreateChannel(std::io::Error),
+    Connect(std::io::Error),
+    SendChannel(ipc_channel::IpcError),
+    ReceiveContent(ipc_channel::IpcError),
+}
+
+/// Run a content process, returning bootstrap failures to the embedder.
+#[cfg(feature = "multiprocess")]
+pub fn try_run_content_process(
+    token: String,
+    parameters: ContentProcessParameters,
+) -> Result<(), ContentProcessError> {
+    // The Windows IPC backend unwraps the pipe UUID when connecting.
+    #[cfg(windows)]
+    if accesskit::Uuid::parse_str(&token).is_err() {
+        return Err(ContentProcessError::Connect(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid content process endpoint",
+        )));
+    }
     let (unprivileged_content_sender, unprivileged_content_receiver) =
-        ipc::channel::<UnprivilegedContent>().unwrap();
+        ipc::channel::<UnprivilegedContent>().map_err(ContentProcessError::CreateChannel)?;
     let connection_bootstrap: IpcSender<IpcSender<UnprivilegedContent>> =
-        IpcSender::connect(token).unwrap();
+        IpcSender::connect(token).map_err(ContentProcessError::Connect)?;
     connection_bootstrap
         .send(unprivileged_content_sender)
-        .unwrap();
+        .map_err(ContentProcessError::SendChannel)?;
 
-    let unprivileged_content = unprivileged_content_receiver.recv().unwrap();
+    let unprivileged_content = unprivileged_content_receiver
+        .recv()
+        .map_err(ContentProcessError::ReceiveContent)?;
     opts::initialize_options(unprivileged_content.opts());
     prefs::set(unprivileged_content.prefs().clone());
 
@@ -1569,7 +1598,7 @@ pub fn run_content_process(token: String, parameters: ContentProcessParameters) 
                 state.id,
                 reason,
             );
-            return;
+            return Ok(());
         }
     }
 
@@ -1636,6 +1665,7 @@ pub fn run_content_process(token: String, parameters: ContentProcessParameters) 
             FetchThread::exit();
         },
     }
+    Ok(())
 }
 
 #[cfg(all(

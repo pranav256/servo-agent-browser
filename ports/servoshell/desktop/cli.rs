@@ -27,7 +27,11 @@ pub fn main() {
         },
         #[cfg(feature = "multiprocess")]
         ArgumentParsingResult::ContentProcess(token) => {
-            return servo::run_content_process(token, servo::ContentProcessParameters::default());
+            if let Err(error) = servo::try_run_content_process(token, Default::default()) {
+                eprintln!("Content process bootstrap failed: {error:?}");
+                std::process::exit(1);
+            }
+            return;
         },
         ArgumentParsingResult::ChromeProcess(opts, preferences, servoshell_preferences) => {
             (opts, preferences, servoshell_preferences)
