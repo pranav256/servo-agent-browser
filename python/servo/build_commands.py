@@ -408,10 +408,12 @@ def package_msvc_dlls(servo_exe_dir: str, target: BuildTarget) -> bool:
         "aarch64": "arm64",
     }[target.triple().split("-")[0]]
 
+    runtime_dlls = ["msvcp140.dll", "vcruntime140.dll"]
+    if vs_platform == "x64":
+        runtime_dlls.append("vcruntime140_1.dll")
+
     for msvc_redist_dir in servo.visual_studio.find_msvc_redist_dirs(vs_platform):
-        if copy_file(os.path.join(msvc_redist_dir, "msvcp140.dll")) and copy_file(
-            os.path.join(msvc_redist_dir, "vcruntime140.dll")
-        ):
+        if all(copy_file(os.path.join(msvc_redist_dir, dll)) for dll in runtime_dlls):
             break
 
     # Different SDKs install the file into different directory structures within the
