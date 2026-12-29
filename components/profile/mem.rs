@@ -101,6 +101,11 @@ impl Profiler {
                 }
             },
 
+            ProfilerMsg::ContentProcessExited(pid) => {
+                self.reporters.remove(&format!("system-content-{pid}"));
+                true
+            },
+
             ProfilerMsg::Report(sender) => {
                 let main_pid = std::process::id();
 

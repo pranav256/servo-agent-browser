@@ -293,6 +293,9 @@ pub enum ProfilerMsg {
 
     /// Triggers sending back the memory profiling metrics,
     Report(GenericCallback<MemoryReportResult>),
+
+    /// Remove the process reporter if the script child reached registration before exiting.
+    ContentProcessExited(u32),
 }
 
 thread_local!(static SEEN_POINTERS: LazyCell<RefCell<HashSet<*const c_void>>> = const {

@@ -72,14 +72,11 @@ impl ProcessManager {
 
     #[servo_tracing::instrument(skip_all)]
     pub fn remove(&mut self, index: usize) {
-        let (mut process, _, has_system_reporter) = self.processes.swap_remove(index);
+        let (mut process, _, is_script) = self.processes.swap_remove(index);
         debug!("Removing process pid={}", process.pid());
-        if has_system_reporter {
+        if is_script {
             self.mem_profiler_chan
-                .send(ProfilerMsg::UnregisterReporter(format!(
-                    "system-content-{}",
-                    process.pid()
-                )));
+                .send(ProfilerMsg::ContentProcessExited(process.pid()));
         }
         process.wait();
     }
