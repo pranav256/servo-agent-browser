@@ -347,8 +347,10 @@ impl WorkerMethods<crate::DomTypeHolder> for Worker {
 
         // Step 3
         if let Some(cx) = self.context_for_interrupt.borrow().as_ref() {
-            cx.request_interrupt_callback()
+            cx.request_interrupt_callback();
         }
+        // A JS interrupt cannot wake an idle worker blocked in the event loop.
+        let _ = self.sender.send(DedicatedWorkerScriptMsg::WakeUp);
     }
 
     // https://html.spec.whatwg.org/multipage/#handler-worker-onmessage
