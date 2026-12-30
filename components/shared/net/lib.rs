@@ -1099,7 +1099,8 @@ impl FetchThread {
                         ),
                     };
 
-                    if core_resource_thread.send(message).is_err() {
+                    if let Err(error) = core_resource_thread.send(message) {
+                        log::warn!("Fetch {request_builder_id:?} send failed with {error:?}");
                         // In this case the connection with the resource threads has been
                         // broken, so just assume that we are shutting down as any further
                         // messaging is likely to be unreliable.
