@@ -75,12 +75,15 @@ pub struct ProfilerChan(pub GenericSender<ProfilerMsg>);
 pub struct ProfilerRegistration {
     sender: ProfilerChan,
     reporter_name: String,
+    registered: bool,
 }
 
 impl Drop for ProfilerRegistration {
     fn drop(&mut self) {
-        self.sender
-            .send(ProfilerMsg::UnregisterReporter(self.reporter_name.clone()));
+        if self.registered {
+            self.sender
+                .send(ProfilerMsg::UnregisterReporter(self.reporter_name.clone()));
+        }
     }
 }
 
@@ -114,14 +117,24 @@ impl ProfilerChan {
             channel_for_reporter.send(msg(request.reports_channel));
         })
         .expect("Could not create memory reporting callback");
-        self.send(ProfilerMsg::RegisterReporter(
+        let registered = match self.0.send(ProfilerMsg::RegisterReporter(
             reporter_name.clone(),
             Reporter(callback),
-        ));
+        )) {
+            Ok(()) => true,
+            Err(error) => {
+                warn!(
+                    "Error communicating with the memory profiler thread: {}",
+                    error
+                );
+                false
+            },
+        };
 
         ProfilerRegistration {
             sender: self.clone(),
             reporter_name,
+            registered,
         }
     }
 
@@ -141,6 +154,56 @@ impl ProfilerChan {
         let _registration = self.prepare_memory_reporting(reporter_name, channel_for_reporter, msg);
 
         f();
+    }
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::{ProfilerChan, ProfilerMsg, ReportsChan};
+    use servo_base::generic_channel::{self, TryReceiveError};
+
+    #[test]
+    fn registered_reporter_is_unregistered_on_drop() {
+        let (sender, messages) = generic_channel::channel().unwrap();
+        let (reports, _requests) = crossbeam_channel::unbounded::<ReportsChan>();
+        let registration = ProfilerChan(sender).prepare_memory_reporting(
+            "registered".into(),
+            reports,
+            |channel| channel,
+        );
+        assert!(registration.registered);
+        assert!(
+            matches!(messages.recv().unwrap(), ProfilerMsg::RegisterReporter(name, _) if name == "registered")
+        );
+        drop(registration);
+        assert!(
+            matches!(messages.recv().unwrap(), ProfilerMsg::UnregisterReporter(name) if name == "registered")
+        );
+        assert!(matches!(
+            messages.try_recv(),
+            Err(TryReceiveError::ReceiveError(_))
+        ));
+    }
+
+    #[test]
+    fn failed_registration_has_no_unregister_obligation() {
+        let (sender, messages) = generic_channel::channel().unwrap();
+        drop(messages);
+        let (reports, _requests) = crossbeam_channel::unbounded::<ReportsChan>();
+        let mut registration = ProfilerChan(sender).prepare_memory_reporting(
+            "unregistered".into(),
+            reports,
+            |channel| channel,
+        );
+        assert!(!registration.registered);
+        // Keep a receiver alive to detect an incorrect unregister.
+        let (sender, messages) = generic_channel::channel().unwrap();
+        registration.sender = ProfilerChan(sender);
+        drop(registration);
+        assert!(matches!(
+            messages.try_recv(),
+            Err(TryReceiveError::ReceiveError(_))
+        ));
     }
 }
 
