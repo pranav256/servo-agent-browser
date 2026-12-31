@@ -609,7 +609,8 @@ where
     )
 }
 
-fn new_generic_channel_ipc<T>() -> Result<(GenericSender<T>, GenericReceiver<T>), std::io::Error>
+/// Creates IPC channels before process options have been initialized.
+pub fn ipc_channel<T>() -> Result<(GenericSender<T>, GenericReceiver<T>), std::io::Error>
 where
     T: Serialize + for<'de> serde::Deserialize<'de>,
 {
@@ -629,7 +630,7 @@ where
     T: for<'de> Deserialize<'de> + Serialize,
 {
     if use_ipc() {
-        new_generic_channel_ipc().ok()
+        ipc_channel().ok()
     } else {
         Some(new_generic_channel_crossbeam())
     }
@@ -641,7 +642,7 @@ mod single_process_channel_tests {
     //! can be sent over each other without problems in single-process mode.
     //! In multiprocess mode we exclusively use `ipc_channel` anyway, which is ensured due
     //! to `channel()` being the only way to construct `GenericSender` and Receiver pairs.
-    use crate::generic_channel::{new_generic_channel_crossbeam, new_generic_channel_ipc};
+    use crate::generic_channel::{ipc_channel, new_generic_channel_crossbeam};
 
     #[test]
     fn generic_crossbeam_can_send() {
@@ -670,8 +671,8 @@ mod single_process_channel_tests {
 
     #[test]
     fn generic_ipc_ping_pong() {
-        let (tx, rx) = new_generic_channel_ipc().unwrap();
-        let (tx2, rx2) = new_generic_channel_ipc().unwrap();
+        let (tx, rx) = ipc_channel().unwrap();
+        let (tx2, rx2) = ipc_channel().unwrap();
 
         tx.send(tx2).expect("Send failed");
 
@@ -687,7 +688,7 @@ mod single_process_channel_tests {
 
     #[test]
     fn send_crossbeam_sender_over_ipc_channel() {
-        let (tx, rx) = new_generic_channel_ipc().unwrap();
+        let (tx, rx) = ipc_channel().unwrap();
         let (tx2, rx2) = new_generic_channel_crossbeam();
 
         tx.send(tx2).expect("Send failed");
@@ -705,7 +706,7 @@ mod single_process_channel_tests {
     #[test]
     fn send_generic_ipc_channel_over_crossbeam() {
         let (tx, rx) = new_generic_channel_crossbeam();
-        let (tx2, rx2) = new_generic_channel_ipc().unwrap();
+        let (tx2, rx2) = ipc_channel().unwrap();
 
         tx.send(tx2).expect("Send failed");
 
@@ -721,7 +722,7 @@ mod single_process_channel_tests {
 
     #[test]
     fn send_crossbeam_receiver_over_ipc_channel() {
-        let (tx, rx) = new_generic_channel_ipc().unwrap();
+        let (tx, rx) = ipc_channel().unwrap();
         let (tx2, rx2) = new_generic_channel_crossbeam();
 
         tx.send(rx2).expect("Send failed");
@@ -738,7 +739,7 @@ mod single_process_channel_tests {
 
     #[test]
     fn test_timeout_ipc() {
-        let (tx, rx) = new_generic_channel_ipc().unwrap();
+        let (tx, rx) = ipc_channel().unwrap();
         let timeout_duration = std::time::Duration::from_secs(3);
         std::thread::spawn(move || {
             std::thread::sleep(timeout_duration - std::time::Duration::from_secs(1));
@@ -769,12 +770,12 @@ mod generic_receiversets_tests {
     use crate::generic_channel::generic_channelset::{
         GenericSelectionResult, create_crossbeam_receiver_set, create_ipc_receiver_set,
     };
-    use crate::generic_channel::{new_generic_channel_crossbeam, new_generic_channel_ipc};
+    use crate::generic_channel::{ipc_channel, new_generic_channel_crossbeam};
 
     #[test]
     fn test_ipc_side1() {
-        let (snd1, recv1) = new_generic_channel_ipc().unwrap();
-        let (snd2, recv2) = new_generic_channel_ipc().unwrap();
+        let (snd1, recv1) = ipc_channel().unwrap();
+        let (snd2, recv2) = ipc_channel().unwrap();
 
         // We keep the senders alive till all threads are done
         let snd1_c = snd1.clone();
@@ -801,8 +802,8 @@ mod generic_receiversets_tests {
 
     #[test]
     fn test_ipc_side2() {
-        let (snd1, recv1) = new_generic_channel_ipc().unwrap();
-        let (snd2, recv2) = new_generic_channel_ipc().unwrap();
+        let (snd1, recv1) = ipc_channel().unwrap();
+        let (snd2, recv2) = ipc_channel().unwrap();
 
         // We keep the senders alive till all threads are done
         let snd1_c = snd1.clone();
@@ -887,8 +888,8 @@ mod generic_receiversets_tests {
     fn test_ipc_no_crash_on_disconnect() {
         // Test that we do not crash if a channel gets disconnected.
         // Channel 2 gets disconnected because snd2 gets moved into the thread and then falls out of scope
-        let (snd1, recv1) = new_generic_channel_ipc().unwrap();
-        let (snd2, recv2) = new_generic_channel_ipc().unwrap();
+        let (snd1, recv1) = ipc_channel().unwrap();
+        let (snd2, recv2) = ipc_channel().unwrap();
 
         // We keep the senders alive till all threads are done
         let snd1_c = snd1.clone();
@@ -943,8 +944,8 @@ mod generic_receiversets_tests {
     #[test]
     fn test_ipc_disconnect_correct_message() {
         // Test that we do not crash if a channel gets disconnected.
-        let (snd1, recv1) = new_generic_channel_ipc().unwrap();
-        let (snd2, recv2) = new_generic_channel_ipc().unwrap();
+        let (snd1, recv1) = ipc_channel().unwrap();
+        let (snd2, recv2) = ipc_channel().unwrap();
 
         // We keep the senders alive till all threads are done
         let snd1_c = snd1.clone();
