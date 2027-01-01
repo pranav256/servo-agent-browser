@@ -25,6 +25,11 @@ impl Process {
     pub(crate) fn wait(&mut self) {
         match self {
             Self::Unsandboxed(child) => {
+                #[cfg(windows)]
+                if let Err(error) = crate::sandboxing::reap(child) {
+                    warn!("Failed to reap content process pid={}: {error}", child.id());
+                }
+                #[cfg(not(windows))]
                 let _ = child.wait();
             },
             Self::Sandboxed(_pid) => {
@@ -79,5 +84,62 @@ impl ProcessManager {
                 .send(ProfilerMsg::ContentProcessExited(process.pid()));
         }
         process.wait();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    #[test]
+    fn retirement_reaps_clean_and_stalled_children() -> std::io::Result<()> {
+        const DELAY: &str = "SERVO_TEST_RETIREMENT_DELAY_MS";
+        if let Ok(delay) = std::env::var(DELAY) {
+            std::io::stdout().write_all(b"ready\n")?;
+            std::io::stdout().flush()?;
+            std::thread::sleep(Duration::from_millis(delay.parse().expect("child delay")));
+            std::process::exit(37);
+        }
+        for delay in [0, 100, 10000] {
+            let child = Command::new(std::env::current_exe()?)
+                .args(["retirement_reaps_clean_and_stalled_children", "--nocapture"])
+                .env(DELAY, delay.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let mut process = Process::Unsandboxed(child);
+            let Process::Unsandboxed(child) = &mut process else {
+                unreachable!();
+            };
+            let mut output = BufReader::new(child.stdout.take().expect("piped stdout"));
+            let mut line = String::new();
+            while !line.contains("ready") {
+                assert_ne!(output.read_line(&mut line)?, 0, "child exited before ready");
+            }
+            if delay == 0 {
+                child.wait()?;
+            }
+            let start = Instant::now();
+            process.wait();
+            let elapsed = start.elapsed();
+            let Process::Unsandboxed(child) = &mut process else {
+                unreachable!();
+            };
+            let status = child.try_wait()?.expect("child must be reaped");
+            if delay < 10000 {
+                assert_eq!(status.code(), Some(37), "preserve normal child exit");
+            } else {
+                assert!(
+                    elapsed < Duration::from_secs(4),
+                    "retirement took {elapsed:?}"
+                );
+                assert_ne!(status.code(), Some(37), "stalled child must be stopped");
+            }
+        }
+        Ok(())
     }
 }

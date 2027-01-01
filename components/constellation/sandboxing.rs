@@ -29,6 +29,8 @@ use crate::sharedworker::SharedWorkerUnprivilegedContent;
 
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::reap;
 
 #[derive(Deserialize, Serialize)]
 #[expect(clippy::large_enum_variant)]

@@ -10,22 +10,45 @@ use std::{io, thread};
 use ipc_channel::IpcError;
 use ipc_channel::ipc::{IpcOneShotServer, IpcSender};
 
+fn wait_for_exit(child: &mut Child, timeout: Duration) -> io::Result<bool> {
+    let start = Instant::now();
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok(true);
+        }
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return Ok(false);
+        }
+        thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
+}
+
 fn stop(child: &mut Child) -> io::Result<()> {
     if child.try_wait()?.is_some() {
         return Ok(());
     }
-    child.kill()?;
-    let start = Instant::now();
-    while child.try_wait()?.is_none() {
-        if start.elapsed() >= Duration::from_secs(1) {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Content process did not stop",
-            ));
+    if let Err(error) = child.kill() {
+        if child.try_wait()?.is_some() {
+            return Ok(());
         }
-        thread::sleep(Duration::from_millis(10));
+        return Err(error);
     }
-    Ok(())
+    if wait_for_exit(child, Duration::from_secs(1))? {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "Content process did not stop",
+    ))
+}
+
+pub(crate) fn reap(child: &mut Child) -> io::Result<()> {
+    // The lifeline can close just before ordinary process teardown finishes.
+    if wait_for_exit(child, Duration::from_secs(1))? {
+        return Ok(());
+    }
+    stop(child)
 }
 
 pub(super) fn bootstrap<T: serde::Serialize + Send + 'static>(
