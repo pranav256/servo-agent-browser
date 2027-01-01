@@ -4062,7 +4062,7 @@ impl ScriptThread {
         document
             .window()
             .layout()
-            .handle_accessibility_action(action_request);
+            .add_pending_accessibility_action(action_request);
     }
 
     /// Handle a "navigate an iframe" message from the constellation.

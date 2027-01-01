@@ -1834,7 +1834,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.4",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -4634,9 +4634,9 @@ dependencies = [
 
 [[package]]
 name = "inventory"
-version = "0.3.27"
+version = "0.3.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+checksum = "788ca6fc4011e5807409aa60950a718845b4e834e6d6aa65163a23a576bc6a41"
 dependencies = [
  "rustversion",
 ]
@@ -8021,7 +8021,7 @@ dependencies = [
 [[package]]
 name = "selectors"
 version = "0.44.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "bitflags 2.13.2",
  "cssparser",
@@ -9983,7 +9983,7 @@ dependencies = [
 [[package]]
 name = "servo_arc"
 version = "0.7.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "serde",
  "stable_deref_trait",
@@ -10207,9 +10207,9 @@ dependencies = [
 
 [[package]]
 name = "siphasher"
-version = "1.0.5"
+version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
+checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "skrifa"
@@ -10260,9 +10260,9 @@ checksum = "9b0e903ee191d8f7a8fbf0d712c3a1699d19e04ceba5ad1eb673053c7d938a09"
 
 [[package]]
 name = "smallvec"
-version = "1.16.7"
+version = "1.16.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+checksum = "b6aa7f1a21ff270100763253ce249fb77ec7838eb9cf1607f9ce5c900478484e"
 dependencies = [
  "serde",
 ]
@@ -10474,8 +10474,8 @@ dependencies = [
 
 [[package]]
 name = "stylo"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+version = "0.27.0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -10533,8 +10533,8 @@ dependencies = [
 
 [[package]]
 name = "stylo_atoms"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+version = "0.27.0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "string_cache",
  "string_cache_codegen",
@@ -10542,8 +10542,8 @@ dependencies = [
 
 [[package]]
 name = "stylo_derive"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+version = "0.27.0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -10554,8 +10554,8 @@ dependencies = [
 
 [[package]]
 name = "stylo_dom"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+version = "0.27.0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "bitflags 2.13.2",
  "stylo_malloc_size_of",
@@ -10563,8 +10563,8 @@ dependencies = [
 
 [[package]]
 name = "stylo_malloc_size_of"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+version = "0.27.0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "app_units",
  "cssparser",
@@ -10582,16 +10582,16 @@ dependencies = [
 
 [[package]]
 name = "stylo_static_prefs"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+version = "0.27.0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
 name = "stylo_traits"
-version = "0.26.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+version = "0.27.0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "app_units",
  "bitflags 2.13.2",
@@ -11001,7 +11001,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "to_shmem"
 version = "0.9.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "cssparser",
  "hashbrown 0.17.2",
@@ -11015,7 +11015,7 @@ dependencies = [
 [[package]]
 name = "to_shmem_derive"
 version = "0.3.0"
-source = "git+https://github.com/servo/stylo?rev=6eb34ea2550e30902a2f8d321a7523d59853caf0#6eb34ea2550e30902a2f8d321a7523d59853caf0"
+source = "git+https://github.com/servo/stylo?rev=5ed9f7b408cce04e74a2962c03e956177357de0f#5ed9f7b408cce04e74a2962c03e956177357de0f"
 dependencies = [
  "darling 0.20.11",
  "proc-macro2",
@@ -13355,9 +13355,9 @@ dependencies = [
 
 [[package]]
 name = "zune-core"
-version = "0.5.5"
+version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
+checksum = "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a"
 
 [[package]]
 name = "zune-inflate"
