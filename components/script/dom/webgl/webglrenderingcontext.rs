@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::{cmp, ptr};
 
 #[cfg(feature = "webgl_backtrace")]
@@ -804,6 +805,29 @@ impl WebGLRenderingContext {
         self.current_vertex_attribs.borrow_mut()[indx as usize] = VertexAttrib::Float(x, y, z, w);
 
         self.send_command(WebGLCommand::VertexAttrib(indx, x, y, z, w));
+    }
+
+    fn vertex_attrib_fv(
+        &self,
+        no_gc: &NoGC,
+        indx: u32,
+        v: Float32ArrayOrUnrestrictedFloatSequence,
+        size: usize,
+    ) {
+        let values = match &v {
+            Float32ArrayOrUnrestrictedFloatSequence::Float32Array(v) => {
+                v.as_slice_safe(no_gc).unwrap_or(&[])
+            },
+            Float32ArrayOrUnrestrictedFloatSequence::UnrestrictedFloatSequence(v) => v.as_slice(),
+        };
+        let Some(values) = values.get(..size) else {
+            // https://github.com/KhronosGroup/WebGL/issues/2700
+            return self.webgl_error(InvalidValue);
+        };
+        let mut attrib = [0., 0., 0., 1.];
+        attrib[..size].copy_from_slice(values);
+        let [x, y, z, w] = attrib;
+        self.vertex_attrib(indx, x, y, z, w);
     }
 
     pub(crate) fn get_current_framebuffer_size(&self) -> Option<(i32, i32)> {
@@ -1727,8 +1751,7 @@ impl WebGLRenderingContext {
 
         // FIXME: Allocating a buffer based on user-requested size is
         // not great, but we don't have a fallible allocation to try.
-        let data = vec![0u8; size as usize];
-        if let Err(error) = bound_buffer.buffer_data(target, &data, usage) {
+        if let Err(error) = bound_buffer.buffer_data_zeroed(target, size as usize, usage) {
             self.webgl_error(error);
         }
     }
@@ -1753,14 +1776,8 @@ impl WebGLRenderingContext {
         if (offset as u64) + data.len() as u64 > bound_buffer.capacity() as u64 {
             return self.webgl_error(InvalidValue);
         }
-        let (sender, receiver) = generic_channel::channel().unwrap();
-        self.send_command(WebGLCommand::BufferSubData(
-            target,
-            offset as isize,
-            receiver,
-        ));
         let buffer = GenericSharedMemory::from_bytes(data);
-        sender.send(buffer).unwrap();
+        self.send_command(WebGLCommand::BufferSubData(target, offset as isize, buffer));
     }
 
     pub(crate) fn bind_buffer_maybe(
@@ -2475,8 +2492,9 @@ impl CanvasContext for WebGLRenderingContext {
             sender,
         ));
         let (gl_data, alpha_mode) = receiver.recv().unwrap();
-        // GL pixel rows are bottom-up, needs y-flip before making snapshot
-        let mut data = gl_data.to_vec();
+        // GL pixel rows are bottom-up, needs y-flip before making snapshot.
+        // In single-process mode this reuses the uniquely owned buffer.
+        let mut data = Arc::unwrap_or_clone(gl_data.into_arc_vec());
         pixels::flip_y_rgba8_image_inplace(size, &mut data);
         Some(Snapshot::from_vec(
             size.cast(),
@@ -2548,16 +2566,12 @@ impl WebGLRenderingContextMethods<crate::DomTypeHolder> for WebGLRenderingContex
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.1>
     fn DrawingBufferWidth(&self) -> i32 {
-        let (sender, receiver) = webgl_channel().unwrap();
-        self.send_command(WebGLCommand::DrawingBufferWidth(sender));
-        receiver.recv().unwrap()
+        self.size.get().width as i32
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.1>
     fn DrawingBufferHeight(&self) -> i32 {
-        let (sender, receiver) = webgl_channel().unwrap();
-        self.send_command(WebGLCommand::DrawingBufferHeight(sender));
-        receiver.recv().unwrap()
+        self.size.get().height as i32
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.5>
@@ -4936,23 +4950,8 @@ impl WebGLRenderingContextMethods<crate::DomTypeHolder> for WebGLRenderingContex
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>
-    fn VertexAttrib1fv(
-        &self,
-        _cx: &mut JSContext,
-        indx: u32,
-        v: Float32ArrayOrUnrestrictedFloatSequence,
-    ) {
-        let values = match v {
-            Float32ArrayOrUnrestrictedFloatSequence::Float32Array(v) => {
-                v.to_vec().unwrap_or_default()
-            },
-            Float32ArrayOrUnrestrictedFloatSequence::UnrestrictedFloatSequence(v) => v,
-        };
-        if values.is_empty() {
-            // https://github.com/KhronosGroup/WebGL/issues/2700
-            return self.webgl_error(InvalidValue);
-        }
-        self.vertex_attrib(indx, values[0], 0f32, 0f32, 1f32);
+    fn VertexAttrib1fv(&self, no_gc: &NoGC, indx: u32, v: Float32ArrayOrUnrestrictedFloatSequence) {
+        self.vertex_attrib_fv(no_gc, indx, v, 1);
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>
@@ -4961,23 +4960,8 @@ impl WebGLRenderingContextMethods<crate::DomTypeHolder> for WebGLRenderingContex
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>
-    fn VertexAttrib2fv(
-        &self,
-        _cx: &mut JSContext,
-        indx: u32,
-        v: Float32ArrayOrUnrestrictedFloatSequence,
-    ) {
-        let values = match v {
-            Float32ArrayOrUnrestrictedFloatSequence::Float32Array(v) => {
-                v.to_vec().unwrap_or_default()
-            },
-            Float32ArrayOrUnrestrictedFloatSequence::UnrestrictedFloatSequence(v) => v,
-        };
-        if values.len() < 2 {
-            // https://github.com/KhronosGroup/WebGL/issues/2700
-            return self.webgl_error(InvalidValue);
-        }
-        self.vertex_attrib(indx, values[0], values[1], 0f32, 1f32);
+    fn VertexAttrib2fv(&self, no_gc: &NoGC, indx: u32, v: Float32ArrayOrUnrestrictedFloatSequence) {
+        self.vertex_attrib_fv(no_gc, indx, v, 2);
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>
@@ -4986,23 +4970,8 @@ impl WebGLRenderingContextMethods<crate::DomTypeHolder> for WebGLRenderingContex
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>
-    fn VertexAttrib3fv(
-        &self,
-        _cx: &mut JSContext,
-        indx: u32,
-        v: Float32ArrayOrUnrestrictedFloatSequence,
-    ) {
-        let values = match v {
-            Float32ArrayOrUnrestrictedFloatSequence::Float32Array(v) => {
-                v.to_vec().unwrap_or_default()
-            },
-            Float32ArrayOrUnrestrictedFloatSequence::UnrestrictedFloatSequence(v) => v,
-        };
-        if values.len() < 3 {
-            // https://github.com/KhronosGroup/WebGL/issues/2700
-            return self.webgl_error(InvalidValue);
-        }
-        self.vertex_attrib(indx, values[0], values[1], values[2], 1f32);
+    fn VertexAttrib3fv(&self, no_gc: &NoGC, indx: u32, v: Float32ArrayOrUnrestrictedFloatSequence) {
+        self.vertex_attrib_fv(no_gc, indx, v, 3);
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>
@@ -5011,23 +4980,8 @@ impl WebGLRenderingContextMethods<crate::DomTypeHolder> for WebGLRenderingContex
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>
-    fn VertexAttrib4fv(
-        &self,
-        _cx: &mut JSContext,
-        indx: u32,
-        v: Float32ArrayOrUnrestrictedFloatSequence,
-    ) {
-        let values = match v {
-            Float32ArrayOrUnrestrictedFloatSequence::Float32Array(v) => {
-                v.to_vec().unwrap_or_default()
-            },
-            Float32ArrayOrUnrestrictedFloatSequence::UnrestrictedFloatSequence(v) => v,
-        };
-        if values.len() < 4 {
-            // https://github.com/KhronosGroup/WebGL/issues/2700
-            return self.webgl_error(InvalidValue);
-        }
-        self.vertex_attrib(indx, values[0], values[1], values[2], values[3]);
+    fn VertexAttrib4fv(&self, no_gc: &NoGC, indx: u32, v: Float32ArrayOrUnrestrictedFloatSequence) {
+        self.vertex_attrib_fv(no_gc, indx, v, 4);
     }
 
     /// <https://www.khronos.org/registry/webgl/specs/latest/1.0/#5.14.10>

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use std::sync::Arc;
 use std::{ffi, ptr, slice};
 
 use js::context::JSContext;
@@ -12,11 +13,11 @@ use js::error::throw_type_error;
 use js::glue::{
     GetProxyHandlerExtra, GetProxyReservedSlot, IsProxyHandlerFamily, IsWrapper, JS_GetReservedSlot,
 };
-use js::jsapi::{Heap, IsWindowProxy, JS_DeprecatedStringHasLatin1Chars, JSObject};
+use js::jsapi::{Heap, IsWindowProxy, JS_DeprecatedStringHasLatin1Chars, JSObject, JSString};
 use js::jsval::{ObjectValue, StringValue, UndefinedValue};
 use js::rust::wrappers2::{
     IsArrayObject, JS_GetLatin1StringCharsAndLength, JS_GetTwoByteStringCharsAndLength,
-    JS_NewStringCopyN, UnwrapObjectDynamic,
+    JS_NewStringCopyN, JS_NewUCStringCopyN, UnwrapObjectDynamic,
 };
 use js::rust::{
     HandleId, HandleObject, HandleValue, MutableHandleValue, ToString, get_object_class,
@@ -34,7 +35,7 @@ use crate::js::JS_GetProperty;
 use crate::num::Finite;
 use crate::reflector::{DomObject, Reflector};
 use crate::root::{Dom, DomRoot};
-use crate::str::{ByteString, DOMString, USVString};
+use crate::str::{BorrowedDOMString, ByteString, CodeUnits, DOMString, USVString, to_js_string};
 use crate::trace::RootedTraceableBox;
 use crate::utils::{DOMClass, DOMJSClass};
 
@@ -109,6 +110,43 @@ impl FromJSValConvertible for USVString {
         Ok(ConversionResult::Success(USVString(unsafe {
             jsstr_to_string(cx, jsstr)
         })))
+    }
+}
+
+impl FromJSValConvertible for CodeUnits<Arc<[u16]>> {
+    type Config = StringificationBehavior;
+
+    /// <https://webidl.spec.whatwg.org/#js-DOMString>
+    fn from_jsval(
+        cx: &mut JSContext,
+        value: HandleValue,
+        null_behavior: StringificationBehavior,
+    ) -> Result<ConversionResult<Self>, ()> {
+        // Step 1: If V is null and the conversion is to an IDL type associated with the
+        // [LegacyNullToEmptyString] extended attribute, then return the DOMString value that
+        // represents the empty string.
+        if null_behavior == StringificationBehavior::Empty && value.get().is_null() {
+            return Ok(ConversionResult::Success(Self(Arc::default())));
+        }
+        // Step 2: Let x be ? ToString(V).
+        rooted!(&in(cx) let mut string: *mut JSString);
+        to_js_string(cx, value, &mut string.handle_mut()).map_err(|_| ())?;
+        // Step 3: Return the IDL DOMString value that represents the same sequence of
+        // code units as the one the JavaScript String value x represents.
+        let string = BorrowedDOMString::from_js_string(string.handle());
+        Ok(ConversionResult::Success(Self(string.to_code_units(cx))))
+    }
+}
+
+impl<T: AsRef<[u16]>> ToJSValConvertible for CodeUnits<T> {
+    /// <https://webidl.spec.whatwg.org/#js-DOMString>
+    fn to_jsval(&self, cx: &mut JSContext, mut rval: MutableHandleValue) {
+        // “the String value that represents the same sequence of code units that the IDL
+        // DOMString represents.”
+        let units = self.0.as_ref();
+        let jsstr = unsafe { JS_NewUCStringCopyN(cx, units.as_ptr(), units.len()) };
+        assert!(!jsstr.is_null());
+        unsafe { rval.set(StringValue(&*jsstr)) };
     }
 }
 

@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::{slice, thread};
 
-use bitflags::bitflags;
 use byteorder::{ByteOrder, NativeEndian, WriteBytesExt};
 use euclid::default::Size2D;
 use glow::{
@@ -1123,11 +1122,11 @@ impl WebGLImpl {
             WebGLCommand::BlendFuncSeparate(src_rgb, dest_rgb, src_alpha, dest_alpha) => unsafe {
                 gl.blend_func_separate(src_rgb, dest_rgb, src_alpha, dest_alpha)
             },
-            WebGLCommand::BufferData(buffer_type, ref receiver, usage) => unsafe {
-                gl.buffer_data_u8_slice(buffer_type, &receiver.recv().unwrap(), usage)
+            WebGLCommand::BufferData(buffer_type, ref buffer, usage) => unsafe {
+                gl.buffer_data_u8_slice(buffer_type, buffer, usage)
             },
-            WebGLCommand::BufferSubData(buffer_type, offset, ref receiver) => unsafe {
-                gl.buffer_sub_data_u8_slice(buffer_type, offset as i32, &receiver.recv().unwrap())
+            WebGLCommand::BufferSubData(buffer_type, offset, ref buffer) => unsafe {
+                gl.buffer_sub_data_u8_slice(buffer_type, offset as i32, buffer)
             },
             WebGLCommand::CopyBufferSubData(src, dst, src_offset, dst_offset, size) => {
                 unsafe {
@@ -1290,7 +1289,7 @@ impl WebGLImpl {
             WebGLCommand::ReadPixels(rect, format, pixel_type, ref sender) => {
                 let len =
                     read_pixels_bytes_per_pixel(format, pixel_type) * rect.size.area() as usize;
-                let mut pixels = vec![0; len];
+                let mut pixels = GenericSharedMemory::from_byte(0, len);
                 unsafe {
                     // We don't want any alignment padding on pixel rows.
                     gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
@@ -1301,16 +1300,14 @@ impl WebGLImpl {
                         rect.size.height as i32,
                         format,
                         pixel_type,
-                        glow::PixelPackData::Slice(Some(&mut pixels)),
+                        glow::PixelPackData::Slice(Some(pixels.deref_mut())),
                     )
                 };
                 let alpha_mode = match (attributes.alpha, attributes.premultiplied_alpha) {
                     (true, premultiplied) => SnapshotAlphaMode::Transparent { premultiplied },
                     (false, _) => SnapshotAlphaMode::Opaque,
                 };
-                sender
-                    .send((GenericSharedMemory::from_vec(pixels), alpha_mode))
-                    .unwrap();
+                sender.send((pixels, alpha_mode)).unwrap();
             },
             WebGLCommand::ReadPixelsPP(rect, format, pixel_type, offset) => unsafe {
                 gl.read_pixels(
@@ -1915,22 +1912,6 @@ impl WebGLImpl {
                     depth,
                     levels,
                 );
-            },
-            WebGLCommand::DrawingBufferWidth(ref sender) => {
-                let size = device
-                    .context_surface_info(ctx)
-                    .unwrap()
-                    .expect("Where's the front buffer?")
-                    .size;
-                sender.send(size.width).unwrap()
-            },
-            WebGLCommand::DrawingBufferHeight(ref sender) => {
-                let size = device
-                    .context_surface_info(ctx)
-                    .unwrap()
-                    .expect("Where's the front buffer?")
-                    .size;
-                sender.send(size.height).unwrap()
             },
             WebGLCommand::Finish(ref sender) => Self::finish(gl, sender),
             WebGLCommand::Flush => unsafe { gl.flush() },
@@ -3636,76 +3617,65 @@ impl SurfmanContextAttributeFlagsConvert for GLContextAttributes {
     }
 }
 
-bitflags! {
-    struct FramebufferRebindingFlags: u8 {
-        const REBIND_READ_FRAMEBUFFER = 0x1;
-        const REBIND_DRAW_FRAMEBUFFER = 0x2;
-    }
-}
-
 struct FramebufferRebindingInfo {
-    flags: FramebufferRebindingFlags,
+    read_framebuffer: Option<gl::Framebuffer>,
+    draw_framebuffer: Option<gl::Framebuffer>,
+    surface_framebuffer: Option<gl::Framebuffer>,
     viewport: [GLint; 4],
 }
 
 impl FramebufferRebindingInfo {
+    /// Snapshot the current READ/DRAW framebuffer bindings, surface FBO, and viewport rectngle.
     fn detect(device: &Device, context: &Context, gl: &Gl) -> FramebufferRebindingInfo {
         unsafe {
             let read_framebuffer = gl.get_parameter_framebuffer(gl::READ_FRAMEBUFFER_BINDING);
             let draw_framebuffer = gl.get_parameter_framebuffer(gl::DRAW_FRAMEBUFFER_BINDING);
-
-            let context_surface_framebuffer = device
+            let surface_framebuffer = device
                 .context_surface_info(context)
                 .unwrap()
                 .unwrap()
                 .framebuffer_object;
 
-            let mut flags = FramebufferRebindingFlags::empty();
-            if context_surface_framebuffer == read_framebuffer {
-                flags.insert(FramebufferRebindingFlags::REBIND_READ_FRAMEBUFFER);
-            }
-            if context_surface_framebuffer == draw_framebuffer {
-                flags.insert(FramebufferRebindingFlags::REBIND_DRAW_FRAMEBUFFER);
-            }
-
             let mut viewport = [0; 4];
             gl.get_parameter_i32_slice(gl::VIEWPORT, &mut viewport);
 
-            FramebufferRebindingInfo { flags, viewport }
+            FramebufferRebindingInfo {
+                read_framebuffer,
+                draw_framebuffer,
+                surface_framebuffer,
+                viewport,
+            }
         }
     }
 
+    /// Restore the saved framebuffer bindings and viewport rectngle.
+    /// Remap old surface FBO binding to the current surface FBO.
     fn apply(self, device: &Device, context: &Context, gl: &Gl) {
-        if self.flags.is_empty() {
-            return;
-        }
-
-        let context_surface_framebuffer = device
+        let current_surface_framebuffer = device
             .context_surface_info(context)
             .unwrap()
             .unwrap()
             .framebuffer_object;
-        if self
-            .flags
-            .contains(FramebufferRebindingFlags::REBIND_READ_FRAMEBUFFER)
-        {
-            unsafe { gl.bind_framebuffer(gl::READ_FRAMEBUFFER, context_surface_framebuffer) };
-        }
-        if self
-            .flags
-            .contains(FramebufferRebindingFlags::REBIND_DRAW_FRAMEBUFFER)
-        {
-            unsafe { gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, context_surface_framebuffer) };
-        }
+        // If previously bound to surface FBO, bind to current one.
+        // Don't change Offscreen FBO.
+        let remap = |framebuffer| {
+            if framebuffer == self.surface_framebuffer {
+                current_surface_framebuffer
+            } else {
+                framebuffer
+            }
+        };
 
         unsafe {
+            gl.bind_framebuffer(gl::READ_FRAMEBUFFER, remap(self.read_framebuffer));
+            gl.bind_framebuffer(gl::DRAW_FRAMEBUFFER, remap(self.draw_framebuffer));
             gl.viewport(
                 self.viewport[0],
                 self.viewport[1],
                 self.viewport[2],
                 self.viewport[3],
-            )
-        };
+            );
+        }
     }
 }
 

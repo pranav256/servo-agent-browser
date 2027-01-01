@@ -7,6 +7,7 @@ use std::ptr;
 use std::rc::Rc;
 
 use atomic_refcell::{AtomicRef, AtomicRefCell, AtomicRefMut};
+use bytes::Bytes;
 use dom_struct::dom_struct;
 use embedder_traits::{
     EmbedderControlRequest, InputMethodRequest, InputMethodType, RgbColor, SelectedFile,
@@ -29,6 +30,7 @@ use script_bindings::domstring::{TracedDOMString, parse_floating_point_number};
 use script_bindings::traits::DomEventTrait;
 use servo_base::generic_channel::GenericSender;
 use servo_base::text::{RangeAny, Utf16CodeUnits, Utf32CodeUnits};
+use servo_constellation_traits::BlobImpl;
 use style::attr::{AttrValue, LengthOrPercentageOrAuto};
 use style::str::split_commas;
 use stylo_atoms::Atom;
@@ -50,6 +52,7 @@ use crate::dom::bindings::codegen::Bindings::NodeBinding::{GetRootNodeOptions, N
 use crate::dom::bindings::error::{Error, ErrorResult};
 use crate::dom::bindings::inheritance::Castable;
 use crate::dom::bindings::refcounted::Trusted;
+use crate::dom::bindings::reflector::DomGlobal;
 use crate::dom::bindings::root::{Dom, DomRoot, LayoutDom, MutNullableDom};
 use crate::dom::bindings::str::{DOMString, USVString};
 use crate::dom::bindings::utils::to_frozen_array;
@@ -60,11 +63,14 @@ use crate::dom::element::{AttributeMutation, Element};
 use crate::dom::event::Event;
 use crate::dom::event::event::{EventBubbles, EventCancelable, EventComposed};
 use crate::dom::eventtarget::EventTarget;
+use crate::dom::file::File;
 use crate::dom::filelist::FileList;
 use crate::dom::filesystementry::FileSystemEntry;
-use crate::dom::html::form_controls::input_type::radio_input_type::perform_radio_group_validation;
+use crate::dom::html::form_controls::input_type::radio_input_type::{
+    handle_button_leaving_group, perform_radio_group_validation,
+};
 use crate::dom::html::form_controls::input_type::{
-    InputActivationType, InputType, ValueChangeEvents,
+    BindOrMoveOperation, InputActivationType, InputType, ValueChangeEvents,
 };
 use crate::dom::html::form_controls::text_control::TextControlElement;
 use crate::dom::html::form_controls::text_input::{KeyReaction, Lines, TextInput};
@@ -1954,6 +1960,7 @@ impl HTMLInputElement {
     /// Steps range from 5.1 to 5.10 (specific to HTMLInputElement)
     pub(crate) fn form_datums(
         &self,
+        cx: &mut JSContext,
         submitter: Option<FormSubmitterElement>,
         encoding: Option<&'static Encoding>,
     ) -> (Vec<FormDatum>, bool) {
@@ -2044,35 +2051,43 @@ impl HTMLInputElement {
 
             // Step 5.8: Otherwise, if the field element is an input element whose type attribute is in the File Upload state:
             InputType::File(_) => {
-                let mut datums = vec![];
+                let file_list = self.GetFiles();
+                let selected_files = file_list
+                    .iter()
+                    .flat_map(|files| files.iter_files())
+                    .collect::<Vec<_>>();
 
-                // Step 5.2-5.7
-                let name = self.Name();
-
-                match self.GetFiles() {
-                    // Step 5.8.1: If there are no selected files, then create an entry with name and a new File object with an empty name, application/octet-stream as type, and an empty body, and append it to entry list.
-                    None => {
-                        datums.push(FormDatum {
-                            // XXX(izgzhen): Spec says 'application/octet-stream' as the type,
-                            // but this is _type_ of element rather than content right?
-                            ty,
-                            name,
-                            value: FormDatumValue::String(DOMString::new()),
-                        })
-                    },
-                    // Step 5.8.2: Otherwise, for each file in selected files, create an entry with name and a File object representing the file, and append it to entry list.
-                    Some(fl) => {
-                        for f in fl.iter_files() {
-                            datums.push(FormDatum {
-                                ty: ty.clone(),
-                                name: name.clone(),
-                                value: FormDatumValue::File(DomRoot::from_ref(f)),
-                            });
-                        }
-                    },
+                // Step 5.8.1: If there are no selected files, then create an entry with name and a
+                // new File object with an empty name, application/octet-stream as type, and an
+                // empty body, and append it to entry list.
+                if selected_files.is_empty() {
+                    vec![FormDatum {
+                        ty,
+                        name,
+                        value: FormDatumValue::File(File::new(
+                            cx,
+                            &self.global(),
+                            BlobImpl::new_from_bytes(
+                                Bytes::new(),
+                                mime::APPLICATION_OCTET_STREAM.to_string(),
+                            ),
+                            DOMString::new(),
+                            None,
+                        )),
+                    }]
                 }
-
-                datums
+                // Step 5.8.2: Otherwise, for each file in selected files, create an entry with name
+                // and a File object representing the file, and append it to entry list.
+                else {
+                    selected_files
+                        .iter()
+                        .map(|file| FormDatum {
+                            ty: ty.clone(),
+                            name: name.clone(),
+                            value: FormDatumValue::File(file.as_rooted()),
+                        })
+                        .collect()
+                }
             },
 
             // Step 5.9: Otherwise, if the field element is an input element whose type attribute is in the Hidden state and name is an ASCII case-insensitive match for "_charset_":
@@ -2184,7 +2199,7 @@ impl HTMLInputElement {
                 let root = self
                     .upcast::<Node>()
                     .GetRootNode(&GetRootNodeOptions::empty());
-                radio_group_iter_unrooted(no_gc, self, group.as_ref(), form.as_deref(), &root)
+                radio_group_iter_unrooted(no_gc, Some(self), group.as_ref(), form.as_deref(), &root)
                     .all(|elem| !elem.Checked())
             },
             _ => false,
@@ -2516,6 +2531,7 @@ impl HTMLInputElement {
         // separate windows.
         let event_type = event.upcast::<Event>().type_();
         let document = self.owner_document();
+
         if *event_type == *"blur" && !matches!(&*self.input_type(), InputType::File(..)) {
             document
                 .embedder_controls()
@@ -2635,6 +2651,7 @@ impl VirtualMethods for HTMLInputElement {
             },
             local_name!("type") => {
                 let element = self.upcast::<Element>();
+                let was_radio = matches!(*self.input_type(), InputType::Radio(_));
 
                 match mutation {
                     AttributeMutation::Set(previous_value) => {
@@ -2742,6 +2759,18 @@ impl VirtualMethods for HTMLInputElement {
                 self.perform_validation_and_update(cx, ValidationFlags::all());
                 self.update_checked_state(cx.no_gc());
                 self.update_indeterminate_state(cx.no_gc());
+                if was_radio && !matches!(*self.input_type(), InputType::Radio(_)) {
+                    let root = self
+                        .upcast::<Node>()
+                        .GetRootNode(&GetRootNodeOptions::empty());
+                    handle_button_leaving_group(
+                        cx,
+                        self,
+                        self.radio_group_name().as_ref(),
+                        self.form_owner().as_deref(),
+                        &root,
+                    );
+                }
                 self.update_default_state_indirectly(cx.no_gc());
                 element.set_focusring_state(cx.no_gc(), element.focus_state());
                 self.update_required_and_optional_state(cx.no_gc());
@@ -2862,17 +2891,22 @@ impl VirtualMethods for HTMLInputElement {
         }
         self.input_type()
             .as_specific()
-            .run_shared_bind_to_tree_or_moving_steps(cx, self);
+            .run_shared_bind_to_tree_or_moving_steps(cx, self, BindOrMoveOperation::BindToTree);
         self.value_changed(cx, false);
     }
 
     fn moving_steps(&self, cx: &mut JSContext, context: &MoveContext) {
+        let old_form_owner = self.form_owner();
         if let Some(super_type) = self.super_type() {
             super_type.moving_steps(cx, context);
         }
         self.input_type()
             .as_specific()
-            .run_shared_bind_to_tree_or_moving_steps(cx, self);
+            .run_shared_bind_to_tree_or_moving_steps(
+                cx,
+                self,
+                BindOrMoveOperation::MovingSteps(old_form_owner.as_deref(), context),
+            );
     }
 
     fn unbind_from_tree(&self, cx: &mut JSContext, context: &UnbindContext) {
@@ -2970,8 +3004,11 @@ impl FormControl for HTMLInputElement {
     }
 
     fn set_form_owner(&self, cx: &mut JSContext, form: Option<&HTMLFormElement>) {
+        let old_owner = self.form_owner();
         self.form_owner.set(form);
-        self.input_type().as_specific().form_owner_changed(cx, self);
+        self.input_type()
+            .as_specific()
+            .form_owner_changed(cx, self, old_owner.as_deref());
     }
 
     fn to_html_element(&self) -> &HTMLElement {

@@ -21,19 +21,19 @@ interface RTCPeerConnection : EventTarget {
     readonly attribute RTCSignalingState      signalingState;
     readonly attribute RTCIceGatheringState   iceGatheringState;
     readonly attribute RTCIceConnectionState  iceConnectionState;
-    // readonly attribute RTCPeerConnectionState connectionState;
+    readonly attribute RTCPeerConnectionState connectionState;
     // readonly attribute boolean?               canTrickleIceCandidates;
     // static sequence<RTCIceServer>      getDefaultIceServers();
     RTCConfiguration getConfiguration();
     [Throws] undefined setConfiguration(optional RTCConfiguration configuration = {});
     undefined                               close();
-             attribute EventHandler           onnegotiationneeded;
-             attribute EventHandler           onicecandidate;
-    //          attribute EventHandler           onicecandidateerror;
-             attribute EventHandler           onsignalingstatechange;
-             attribute EventHandler           oniceconnectionstatechange;
-             attribute EventHandler           onicegatheringstatechange;
-    //          attribute EventHandler           onconnectionstatechange;
+    attribute EventHandler onnegotiationneeded;
+    attribute EventHandler onicecandidate;
+    attribute EventHandler onicecandidateerror;
+    attribute EventHandler onsignalingstatechange;
+    attribute EventHandler oniceconnectionstatechange;
+    attribute EventHandler onicegatheringstatechange;
+    attribute EventHandler onconnectionstatechange;
 
     // removed from spec, but still shipped by browsers
     undefined addStream (MediaStream stream);
@@ -87,6 +87,16 @@ enum RTCIceGatheringState {
     "new",
     "gathering",
     "complete"
+};
+
+// https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnectionstate
+enum RTCPeerConnectionState {
+  "closed",
+  "failed",
+  "disconnected",
+  "new",
+  "connecting",
+  "connected"
 };
 
 enum RTCIceConnectionState {

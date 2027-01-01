@@ -46,7 +46,7 @@ use script_bindings::root::rooted_heap_handle;
 use script_bindings::trace::CustomTraceable;
 use servo_base::cross_process_instant::CrossProcessInstant;
 use servo_base::generic_channel::{GenericSend, GenericSender, RoutedReceiver};
-use servo_base::id::{PipelineId, WorkerId};
+use servo_base::id::{BrowsingContextId, PipelineId, WebViewId, WorkerId};
 #[cfg(feature = "webgl")]
 use servo_canvas_traits::webgl::WebGLChan;
 use servo_constellation_traits::WorkerGlobalScopeInit;
@@ -231,8 +231,8 @@ impl FetchResponseListener for ScriptFetchContext {
         if response
             .as_ref()
             .inspect_err(|e| error!("error loading script {} ({:?})", self.url, e))
-            .is_err() ||
-            self.response.is_none()
+            .is_err()
+            || self.response.is_none()
         {
             scope.on_complete(cx, None);
             return;
@@ -324,6 +324,11 @@ pub(crate) struct WorkerGlobalScope {
 
     worker_name: TracedDOMString,
     worker_type: WorkerType,
+
+    #[no_trace]
+    webview_id: WebViewId,
+    #[no_trace]
+    browsing_context_id: BrowsingContextId,
 
     #[no_trace]
     worker_id: WorkerId,
@@ -430,6 +435,8 @@ impl WorkerGlobalScope {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new_inherited(
         init: WorkerGlobalScopeInit,
+        webview_id: WebViewId,
+        browsing_context_id: BrowsingContextId,
         worker_name: DOMString,
         worker_type: WorkerType,
         worker_url: ServoUrl,
@@ -465,6 +472,8 @@ impl WorkerGlobalScope {
             ),
             caches: Default::default(),
             worker_id: init.worker_id,
+            webview_id,
+            browsing_context_id,
             #[cfg(feature = "webgl")]
             webgl_chan: init.webgl_chan,
             shared_worker_control: Default::default(),
@@ -554,6 +563,18 @@ impl WorkerGlobalScope {
         self.upcast::<GlobalScope>()
             .remove_web_messaging_and_dedicated_workers_infra();
 
+        // From <https://w3c.github.io/IndexedDB/#database-connection>
+        // > The connection can be closed through several means. If the execution context where
+        // > the connection was created is destroyed (for example due to the user navigating away
+        // > from that page), the connection is closed.
+        if let Some(factory) = self.upcast::<GlobalScope>().indexeddb_factory() {
+            factory.abort_pending_upgrades_and_close_databases();
+        }
+
+        // Last, so that the teardown steps above can still use the connection.
+        self.upcast::<GlobalScope>()
+            .close_client_storage_connection();
+
         // Drop the runtime.
         let runtime = self.runtime.borrow_mut().take();
         drop(runtime);
@@ -631,6 +652,14 @@ impl WorkerGlobalScope {
 
     pub(crate) fn worker_id(&self) -> WorkerId {
         self.worker_id
+    }
+
+    pub(crate) fn webview_id(&self) -> WebViewId {
+        self.webview_id
+    }
+
+    pub(crate) fn browsing_context_id(&self) -> BrowsingContextId {
+        self.browsing_context_id
     }
 
     /// The debugger global for this worker, if devtools created one.
@@ -801,7 +830,7 @@ impl WorkerGlobalScope {
                     );
                 },
                 Script::Module(module_tree) => {
-                    self.globalscope.run_a_module_script(cx, module_tree, false);
+                    self.globalscope.run_a_module_script(cx, module_tree);
                 },
                 _ => unreachable!(),
             }
@@ -1289,8 +1318,8 @@ impl WorkerGlobalScope {
 
         // Step 2. Set workerGlobal's closing flag to true. (This prevents any
         // further tasks from being queued.)
-        if !self.closing.swap(true, Ordering::SeqCst) &&
-            let Some(shared) = self.downcast::<SharedWorkerGlobalScope>()
+        if !self.closing.swap(true, Ordering::SeqCst)
+            && let Some(shared) = self.downcast::<SharedWorkerGlobalScope>()
         {
             shared.notify_closing();
         }
@@ -1300,14 +1329,6 @@ impl WorkerGlobalScope {
         self.upcast::<GlobalScope>()
             .task_manager()
             .cancel_all_tasks_and_ignore_future_tasks();
-
-        // From <https://w3c.github.io/IndexedDB/#database-connection>
-        // > The connection can be closed through several means. If the execution context where
-        // > the connection was created is destroyed (for example due to the user navigating away
-        // > from that page), the connection is closed.
-        if let Some(factory) = self.upcast::<GlobalScope>().indexeddb_factory() {
-            factory.abort_pending_upgrades_and_close_databases();
-        }
     }
 }
 

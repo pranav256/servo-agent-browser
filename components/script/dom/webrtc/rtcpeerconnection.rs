@@ -31,7 +31,8 @@ use crate::dom::bindings::codegen::Bindings::RTCDataChannelBinding::RTCDataChann
 use crate::dom::bindings::codegen::Bindings::RTCIceCandidateBinding::RTCIceCandidateInit;
 use crate::dom::bindings::codegen::Bindings::RTCPeerConnectionBinding::{
     RTCAnswerOptions, RTCConfiguration, RTCIceConnectionState, RTCIceGatheringState,
-    RTCOfferOptions, RTCPeerConnectionMethods, RTCRtpTransceiverInit, RTCSignalingState,
+    RTCOfferOptions, RTCPeerConnectionMethods, RTCPeerConnectionState, RTCRtpTransceiverInit,
+    RTCSignalingState,
 };
 use crate::dom::bindings::codegen::Bindings::RTCSessionDescriptionBinding::{
     RTCSdpType, RTCSessionDescriptionInit,
@@ -85,6 +86,8 @@ pub(crate) struct RTCPeerConnection {
     ice_connection_state: Cell<RTCIceConnectionState>,
     /// <https://w3c.github.io/webrtc-pc/#dfn-icegatheringstate>
     ice_gathering_state: Cell<RTCIceGatheringState>,
+    /// <https://w3c.github.io/webrtc-pc/#dfn-connectionstate>
+    connection_state: Cell<RTCPeerConnectionState>,
     /// <https://w3c.github.io/webrtc-pc/#dfn-pendinglocaldescription>
     pending_local_description: MutNullableDom<RTCSessionDescription>,
     /// <https://w3c.github.io/webrtc-pc/#dfn-currentlocaldescription>
@@ -197,6 +200,7 @@ impl RTCPeerConnection {
             signaling_state: Cell::new(RTCSignalingState::Stable),
             ice_connection_state: Cell::new(RTCIceConnectionState::New),
             ice_gathering_state: Cell::new(RTCIceGatheringState::New),
+            connection_state: Cell::new(RTCPeerConnectionState::New),
             pending_local_description: MutNullableDom::new(None),
             current_local_description: MutNullableDom::new(None),
             pending_remote_description: MutNullableDom::new(None),
@@ -984,43 +988,6 @@ impl RTCPeerConnectionMethods<crate::DomTypeHolder> for RTCPeerConnection {
         Ok(connection)
     }
 
-    // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-icecandidate
-    event_handler!(icecandidate, GetOnicecandidate, SetOnicecandidate);
-
-    // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-ontrack
-    event_handler!(track, GetOntrack, SetOntrack);
-
-    // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-iceconnectionstatechange
-    event_handler!(
-        iceconnectionstatechange,
-        GetOniceconnectionstatechange,
-        SetOniceconnectionstatechange
-    );
-
-    // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-icegatheringstatechange
-    event_handler!(
-        icegatheringstatechange,
-        GetOnicegatheringstatechange,
-        SetOnicegatheringstatechange
-    );
-
-    // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-onnegotiationneeded
-    event_handler!(
-        negotiationneeded,
-        GetOnnegotiationneeded,
-        SetOnnegotiationneeded
-    );
-
-    // https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-signalingstatechange
-    event_handler!(
-        signalingstatechange,
-        GetOnsignalingstatechange,
-        SetOnsignalingstatechange
-    );
-
-    // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-ondatachannel
-    event_handler!(datachannel, GetOndatachannel, SetOndatachannel);
-
     /// <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-addicecandidate>
     fn AddIceCandidate(
         &self,
@@ -1268,6 +1235,11 @@ impl RTCPeerConnectionMethods<crate::DomTypeHolder> for RTCPeerConnection {
         self.signaling_state.get()
     }
 
+    /// <https://w3c.github.io/webrtc-pc/#dom-peerconnection-connection-state>
+    fn ConnectionState(&self) -> RTCPeerConnectionState {
+        self.connection_state.get()
+    }
+
     /// <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-getconfiguration>
     fn GetConfiguration(&self) -> RTCConfiguration {
         // When this method is called, the user agent MUST return the RTCConfiguration object stored
@@ -1332,6 +1304,54 @@ impl RTCPeerConnectionMethods<crate::DomTypeHolder> for RTCPeerConnection {
         // (no current support for connection state)
     }
 
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-onnegotiationneeded>
+    event_handler!(
+        negotiationneeded,
+        GetOnnegotiationneeded,
+        SetOnnegotiationneeded
+    );
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-onicecandidate>
+    event_handler!(icecandidate, GetOnicecandidate, SetOnicecandidate);
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-onicecandidateerror>
+    event_handler!(
+        icecandidateerror,
+        GetOnicecandidateerror,
+        SetOnicecandidateerror
+    );
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-signalingstatechange>
+    event_handler!(
+        signalingstatechange,
+        GetOnsignalingstatechange,
+        SetOnsignalingstatechange
+    );
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-iceconnectionstatechange>
+    event_handler!(
+        iceconnectionstatechange,
+        GetOniceconnectionstatechange,
+        SetOniceconnectionstatechange
+    );
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-icegatheringstatechange>
+    event_handler!(
+        icegatheringstatechange,
+        GetOnicegatheringstatechange,
+        SetOnicegatheringstatechange
+    );
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-onconnectionstatechange>
+    event_handler!(
+        connectionstatechange,
+        GetOnconnectionstatechange,
+        SetOnconnectionstatechange
+    );
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-ontrack>
+    event_handler!(track, GetOntrack, SetOntrack);
+
     /// <https://www.w3.org/TR/webrtc/#dom-peerconnection-createdatachannel>
     fn CreateDataChannel(
         &self,
@@ -1341,6 +1361,9 @@ impl RTCPeerConnectionMethods<crate::DomTypeHolder> for RTCPeerConnection {
     ) -> DomRoot<RTCDataChannel> {
         RTCDataChannel::new(cx, &self.global(), self, label, init, None)
     }
+
+    // <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-ondatachannel>
+    event_handler!(datachannel, GetOndatachannel, SetOndatachannel);
 
     /// <https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-addtransceiver>
     fn AddTransceiver(

@@ -198,6 +198,7 @@ use crate::dom::types::{FontFace, ImageBitmap, SVGSVGElement, UIEvent};
 use crate::dom::visualviewport::{VisualViewport, VisualViewportChanges};
 #[cfg(feature = "webgpu")]
 use crate::dom::webgpu::identityhub::IdentityHub;
+use crate::dom::window::barprop::BarProp;
 use crate::dom::window::layout_image::fetch_image_for_layout;
 use crate::dom::window::screen::Screen;
 use crate::dom::window::scrolling_box::{ScrollingBox, ScrollingBoxSource};
@@ -527,6 +528,19 @@ pub(crate) struct Window {
 
     /// <https://html.spec.whatwg.org/multipage/#close-watcher-manager>
     close_watcher_manager: CloseWatcherManager,
+
+    /// <https://html.spec.whatwg.org/multipage/#dom-window-locationbar>
+    location_bar: MutNullableDom<BarProp>,
+    /// <https://html.spec.whatwg.org/multipage/#dom-window-menubar>
+    menu_bar: MutNullableDom<BarProp>,
+    /// <https://html.spec.whatwg.org/multipage/#dom-window-personalbar>
+    personal_bar: MutNullableDom<BarProp>,
+    /// <https://html.spec.whatwg.org/multipage/#dom-window-scrollbars>
+    scrollbars: MutNullableDom<BarProp>,
+    /// <https://html.spec.whatwg.org/multipage/#dom-window-statusbar>
+    status_bar: MutNullableDom<BarProp>,
+    /// <https://html.spec.whatwg.org/multipage/#dom-window-toolbar>
+    toolbar: MutNullableDom<BarProp>,
 }
 
 impl Window {
@@ -1683,9 +1697,9 @@ impl WindowMethods<crate::DomTypeHolder> for Window {
         // Step 2. Let map be the result of running obtain a session storage bottle map
         // with this's relevant settings object and "sessionStorage".
         // Step 3. If map is failure, then throw a "SecurityError" DOMException.
-        if !self.origin().is_tuple() {
+        if self.as_global_scope().obtain_storage_key().is_none() {
             return Err(Error::Security(Some(
-                "Cannot access sessionStorage from opaque origin.".to_string(),
+                "Cannot obtain a storage key for sessionStorage.".to_owned(),
             )));
         }
 
@@ -1710,9 +1724,9 @@ impl WindowMethods<crate::DomTypeHolder> for Window {
         // Step 2. Let map be the result of running obtain a local storage bottle map
         // with this's relevant settings object and "localStorage".
         // Step 3. If map is failure, then throw a "SecurityError" DOMException.
-        if !self.origin().is_tuple() {
+        if self.as_global_scope().obtain_storage_key().is_none() {
             return Err(Error::Security(Some(
-                "Cannot access localStorage from opaque origin.".to_string(),
+                "Cannot obtain a storage key for localStorage.".to_owned(),
             )));
         }
 
@@ -2554,6 +2568,30 @@ impl WindowMethods<crate::DomTypeHolder> for Window {
         self.trusted_types
             .or_init(|| TrustedTypePolicyFactory::new(cx, self.as_global_scope()))
     }
+
+    fn Locationbar(&self, cx: &mut JSContext) -> DomRoot<BarProp> {
+        self.location_bar.or_init(|| BarProp::new(cx, self))
+    }
+
+    fn Menubar(&self, cx: &mut JSContext) -> DomRoot<BarProp> {
+        self.location_bar.or_init(|| BarProp::new(cx, self))
+    }
+
+    fn Personalbar(&self, cx: &mut JSContext) -> DomRoot<BarProp> {
+        self.personal_bar.or_init(|| BarProp::new(cx, self))
+    }
+
+    fn Scrollbars(&self, cx: &mut JSContext) -> DomRoot<BarProp> {
+        self.scrollbars.or_init(|| BarProp::new(cx, self))
+    }
+
+    fn Statusbar(&self, cx: &mut JSContext) -> DomRoot<BarProp> {
+        self.status_bar.or_init(|| BarProp::new(cx, self))
+    }
+
+    fn Toolbar(&self, cx: &mut JSContext) -> DomRoot<BarProp> {
+        self.toolbar.or_init(|| BarProp::new(cx, self))
+    }
 }
 
 impl Window {
@@ -2642,6 +2680,10 @@ impl Window {
         // Callbacks may contain `Trusted` references, which are rooted and would
         // prevent the window from being GCed.
         self.pending_image_callbacks.borrow_mut().clear();
+
+        // Last, so that the teardown steps above can still use the connection.
+        self.upcast::<GlobalScope>()
+            .close_client_storage_connection();
     }
 
     /// <https://drafts.csswg.org/cssom-view/#dom-window-scroll>
@@ -4396,6 +4438,12 @@ impl Window {
                 UserActivationTimestamp::PositiveInfinity,
             ),
             close_watcher_manager: CloseWatcherManager::new(),
+            location_bar: MutNullableDom::new(None),
+            menu_bar: MutNullableDom::new(None),
+            personal_bar: MutNullableDom::new(None),
+            scrollbars: MutNullableDom::new(None),
+            status_bar: MutNullableDom::new(None),
+            toolbar: MutNullableDom::new(None),
         });
 
         WindowBinding::Wrap::<crate::DomTypeHolder>(cx, &origin, win)

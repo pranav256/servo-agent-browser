@@ -2476,7 +2476,7 @@ fn collect_glyphs(
         let glyph_offset = glyph.offset().unwrap_or(Point2D::zero());
         let point = baseline_origin + orientation.glyph_offset_to_physical(glyph_offset);
         let glyph_instance = GlyphInstance {
-            index: glyph.id(),
+            index: glyph.id().to_u32(),
             point: point.map(Au::to_f32_px).cast_unit(),
         };
         glyphs.push(glyph_instance);
@@ -2872,7 +2872,7 @@ impl TextFragment {
         font_metrics: &FontMetrics,
         text_decoration_line: TextDecorationLine,
     ) {
-        if state.text_decorations.is_empty() {
+        if state.text_decorations.0.is_empty() {
             return;
         }
 
@@ -2902,7 +2902,7 @@ impl TextFragment {
             }
         };
 
-        for text_decoration in state.text_decorations.iter() {
+        for text_decoration in state.text_decorations.0.iter() {
             if !text_decoration.line.contains(text_decoration_line) {
                 continue;
             }

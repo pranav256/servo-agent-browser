@@ -1879,8 +1879,11 @@ impl FlexItem<'_> {
             // when laying out the grid items into their respective containing blocks,
             // after the grid is sized.
             // <https://drafts.csswg.org/css-grid-1/#layout-algorithm>
-            let is_grid = self.box_.independent_formatting_context.is_grid();
-            let main_size = if is_grid ||
+            let is_grid_or_grid_lanes = self
+                .box_
+                .independent_formatting_context
+                .is_grid_or_grid_lanes();
+            let main_size = if is_grid_or_grid_lanes ||
                 self.flex_base_size_is_definite ||
                 flex_context
                     .container_inner_size_constraint
@@ -2006,26 +2009,32 @@ impl FlexItem<'_> {
         // > To synthesize baselines from a rectangle (or two parallel lines),
         // > synthesize the alphabetic baseline from the line-under.
         let distance_from_cross_start_to_line_under = |writing_mode: WritingMode| -> Au {
-            // The different positions for line-under depending on the writing mode are defined
-            // in https://drafts.csswg.org/css-writing-modes-4/#logical-to-physical.
-            // FIXME: This needs to handle "writing-mode: sideways-lr" once that is
-            // enabled in stylo.
-            let line_under_edge_is_on_same_side_as_cross_start = (writing_mode.is_horizontal() &&
-                config.flex_wrap_is_reversed) ||
-                (writing_mode.is_vertical_lr() != config.flex_wrap_is_reversed);
-            if line_under_edge_is_on_same_side_as_cross_start {
-                // line-under edge is the bottom border edge and cross axis goes bottom->top
-                // OR
-                // line-under edge is the left border edge and cross axis goes left->right
-                // OR
-                // line-under edge is the right border edge and cross axis goes right->left
+            let cross_start_side = match (config.flex_axis, config.flex_wrap_is_reversed) {
+                (FlexAxis::Row, true) => config.writing_mode.block_end_physical_side(),
+                (FlexAxis::Row, false) => config.writing_mode.block_start_physical_side(),
+                (FlexAxis::Column, true) => config.writing_mode.inline_end_physical_side(),
+                (FlexAxis::Column, false) => config.writing_mode.inline_start_physical_side(),
+            };
+            // The different positions for line-under depending on the writing mode are defined in
+            // https://drafts.csswg.org/css-writing-modes-4/#logical-to-physical.
+            //
+            // Here is how our selection via WritingMode matches up with the specification table:
+            // | writing-mode  | block-start | block-end | LINE_INVERTED | Spec. Expectation |
+            // | horizontal-tb | top         | bottom    | false         | bottom            |
+            // | vertical-rl   | right       | left      | false         | left              |
+            // | vertical-lr   | left        | right     | true          | left              |
+            // | sideways-rl   | right       | left      | false         | left              |
+            // | sideways-lr   | left        | right     | false         | right             |
+            let line_under_side = if writing_mode.contains(WritingMode::LINE_INVERTED) {
+                writing_mode.block_start_physical_side()
+            } else {
+                writing_mode.block_end_physical_side()
+            };
+
+            debug_assert!(line_under_side.parallel_to(cross_start_side));
+            if line_under_side == cross_start_side {
                 self.margin.cross_start.auto_is(Au::zero)
             } else {
-                // line-under edge is the bottom border edge and cross axis goes top->bottom
-                // OR
-                // line-under edge is the right border edge and cross axis goes left->right
-                // OR
-                // line-under edge is the left border edge and cross axis goes right->left
                 content_size +
                     self.margin.cross_start.auto_is(Au::zero) +
                     self.padding.cross_sum() +
@@ -2044,11 +2053,17 @@ impl FlexItem<'_> {
         // >   * If the box’s own writing mode is horizontal, assume vertical-lr if direction is ltr
         // >     and vertical-rl if direction is rtl.
         let block_flow_direction_is_orthogonal_to_main_axis = |writing_mode: WritingMode| {
-            writing_mode.is_vertical() != (config.flex_axis == FlexAxis::Row)
+            let block_axis = LogicalAxis::Block.to_physical(writing_mode);
+            let main_axis = match config.flex_axis {
+                FlexAxis::Row => LogicalAxis::Inline,
+                FlexAxis::Column => LogicalAxis::Block,
+            }
+            .to_physical(config.writing_mode);
+            block_axis != main_axis
         };
         if block_flow_direction_is_orthogonal_to_main_axis(own_writing_mode) {
             distance_from_cross_start_to_line_under(own_writing_mode)
-        } else if block_flow_direction_is_orthogonal_to_main_axis(config.writing_mode) {
+        } else if config.flex_axis == FlexAxis::Row {
             distance_from_cross_start_to_line_under(config.writing_mode)
         } else if own_writing_mode.is_vertical() {
             distance_from_cross_start_to_line_under(WritingMode::WRITING_MODE_HORIZONTAL_TB)
@@ -2712,13 +2727,13 @@ impl FlexItemBox {
                 // > and if that containing block’s size is indefinite,
                 // > the used value for `flex-basis` is `content`.
                 size => {
-                    let apply_box_sizing = |length: Au| {
-                        match style_position.box_sizing {
-                            BoxSizing::ContentBox => length,
-                            // This may make `length` negative,
-                            // but it will be clamped in the hypothetical main size
-                            BoxSizing::BorderBox => length - main_padding_border_sum,
-                        }
+                    let apply_box_sizing = |length: Au| match style_position.box_sizing {
+                        BoxSizing::ContentBox => length,
+                        // https://www.w3.org/TR/css-sizing-3/#valdef-box-sizing-border-box
+                        // > the content box width and height are calculated by subtracting the border
+                        // > and padding in the corresponding axis from the specified <length-percentage>,
+                        // > and flooring the result at zero (as the inner size of a box cannot be negative)
+                        BoxSizing::BorderBox => Au::zero().max(length - main_padding_border_sum),
                     };
                     size.resolve_percentages_for_preferred(container_definite_main_size)
                         .map(apply_box_sizing)
