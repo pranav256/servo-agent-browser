@@ -9778,6 +9778,7 @@ dependencies = [
  "malloc_size_of_derive",
  "serde",
  "servo-base",
+ "servo-config",
  "servo-malloc-size-of",
  "servo-net-traits",
  "servo-profile-traits",

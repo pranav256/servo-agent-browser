@@ -2947,13 +2947,14 @@ where
         pipeline_id: PipelineId,
         algorithm: ServiceWorkerAlgorithm,
     ) {
-        let origin = match &algorithm {
-            ServiceWorkerAlgorithm::StartRegister(job) => job.storage_key.clone(),
-            ServiceWorkerAlgorithm::Unregister(job) => job.storage_key.clone(),
+        let storage_key = match &algorithm {
+            ServiceWorkerAlgorithm::StartRegister(job) => &job.storage_key,
+            ServiceWorkerAlgorithm::Unregister(job) => &job.storage_key,
             ServiceWorkerAlgorithm::MatchServiceWorkerRegistration { storage_key, .. } => {
-                storage_key.clone()
+                storage_key
             },
         };
+        let origin = storage_key.origin().clone();
 
         if self
             .check_origin_against_pipeline(&pipeline_id, &origin)
@@ -3012,6 +3013,7 @@ where
         }
     }
 
+    /// <https://html.spec.whatwg.org/multipage/#concept-storage-broadcast>
     #[servo_tracing::instrument(skip_all)]
     fn handle_broadcast_storage_event(
         &self,
@@ -3022,13 +3024,16 @@ where
         old_value: Option<String>,
         new_value: Option<String>,
     ) {
-        let origin = url.origin();
         let Some(source_pipeline) = self.pipelines.get(&pipeline_id) else {
             warn!("Received storage event broadcast request from closed pipeline.");
             return;
         };
 
-        if source_pipeline.url.origin() != origin {
+        // about:blank and about:srcdoc can inherit their creator's origin.
+        let origin = source_pipeline.origin();
+        if !origin.is_tuple() ||
+            (!source_pipeline.url.is_equal_excluding_fragments(&url) && url.origin() != origin)
+        {
             return warn!(
                 "Attempt to broadcast storage event from an origin not matching the source pipeline origin."
             );
@@ -3044,18 +3049,20 @@ where
         .iter()
         .filter_map(|interested_id| self.pipelines.get(interested_id));
 
+        // Step 3. Let remoteStorages be all Storage objects excluding storage whose:
+        // type is storage's type
+        // relevant settings object's origin is same origin with storage's relevant settings object's origin
+        // and, if type is "session", whose relevant settings object's associated Document's
+        // node navigable's traversable navigable is thisDocument's node navigable's
+        // traversable navigable.
         for pipeline in interested {
-            if pipeline.id == pipeline_id || pipeline.url.origin() != origin {
+            if pipeline.id == pipeline_id ||
+                pipeline.event_loop.is_private() != source_pipeline.event_loop.is_private() ||
+                pipeline.origin() != origin
+            {
                 continue;
             }
 
-            // https://html.spec.whatwg.org/multipage/#concept-storage-broadcast
-            // "Step 3. Let remoteStorages be all Storage objects excluding storage whose:
-            // type is storage's type
-            // relevant settings object's origin is same origin with storage's relevant settings object's origin
-            // and, if type is "session", whose relevant settings object's associated Document's
-            // node navigable's traversable navigable is thisDocument's node navigable's
-            // traversable navigable."
             if storage == WebStorageType::Session &&
                 pipeline.webview_id != source_pipeline.webview_id
             {
