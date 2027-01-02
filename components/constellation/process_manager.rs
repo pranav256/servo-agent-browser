@@ -11,14 +11,20 @@ use servo_base::generic_channel::SendError;
 
 pub enum Process {
     Unsandboxed(Child),
+    #[cfg(not(windows))]
     Sandboxed(u32),
+    #[cfg(windows)]
+    Sandboxed(crate::windows_sandbox::AppContainerProcess),
 }
 
 impl Process {
     fn pid(&self) -> u32 {
         match self {
             Self::Unsandboxed(child) => child.id(),
+            #[cfg(not(windows))]
             Self::Sandboxed(pid) => *pid,
+            #[cfg(windows)]
+            Self::Sandboxed(child) => child.id(),
         }
     }
 
@@ -32,9 +38,19 @@ impl Process {
                 #[cfg(not(windows))]
                 let _ = child.wait();
             },
+            #[cfg(not(windows))]
             Self::Sandboxed(_pid) => {
                 // TODO: use nix::waitpid() on supported platforms.
                 warn!("wait() is not yet implemented for sandboxed processes.");
+            },
+            #[cfg(windows)]
+            Self::Sandboxed(child) => {
+                if let Err(error) = child.reap() {
+                    warn!(
+                        "Failed to reap isolated content process pid={}: {error}",
+                        child.id()
+                    );
+                }
             },
         }
     }

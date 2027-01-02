@@ -25,6 +25,9 @@ mod screenshot_readiness_request;
 mod serviceworker;
 mod session_history;
 mod sharedworker;
+#[cfg(all(windows, feature = "multiprocess"))]
+#[path = "sandboxing/windows_appcontainer.rs"]
+pub mod windows_sandbox;
 
 pub use crate::constellation::{Constellation, InitialConstellationState};
 pub use crate::embedder::ConstellationToEmbedderMsg;
